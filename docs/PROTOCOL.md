@@ -40,9 +40,16 @@ secure profile for now.
 Service `6514eb81…`, characteristic `7fcf49c6…`. Each action is two writes: `01 00`, then
 `02 00` (press), `03 00` (half press / focus) or `00 00` (release). *(doc)*
 
+## What we have seen on the X-T50 (firmware 1.32)
+
+- Bonding with the 6-digit code works through Android's `createBond()`.
+- Reconnecting after bonding and then writing the identification acknowledgement made the
+  camera hang up (status 19), with identification flags `21 00`. 0.1.4 stays on the pairing
+  link instead, as fuji-bridge does on Android. *(tested, result pending)*
+
 ## Open questions
 
-- **Time zone**: no public source documents how to set the camera's time zone or UTC offset.
-  XApp has characteristics for it; to be found for interoperability.
+- **Time zone**: FujiKit lists `c52edbce-1fe2-4ecc-9483-907e6592be9e` as "UTC time and time zone
+  (12 bytes)"; layout not yet documented.
 - **Preselected transfer** (images marked on the camera for transfer): not documented publicly.
 - Whether the X-T50 needs every optional subscription above.

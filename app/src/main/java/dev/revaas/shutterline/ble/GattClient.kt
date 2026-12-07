@@ -52,7 +52,8 @@ class GattClient(private val context: Context, private val device: BluetoothDevi
             ConnectionLog.add("link: state=$newState status=$status bond=${device.bondState}")
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 _connected.value = true
-                g.discoverServices()
+                // Ask for a large MTU first (as fuji-bridge does on Android), then discover.
+                if (!g.requestMtu(517)) startDiscovery(g)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 _connected.value = false
                 connectResult?.completeExceptionally(GattException("disconnected during connect", status))
@@ -79,12 +80,22 @@ class GattClient(private val context: Context, private val device: BluetoothDevi
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            pending?.complete(status to null)
+            ConnectionLog.add("mtu: $mtu (status $status)")
+            if (connectResult != null) startDiscovery(g) else pending?.complete(status to null)
         }
 
         override fun onCharacteristicChanged(
             g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray,
         ) { _notifications.tryEmit(Notification(c.uuid, value)) }
+    }
+
+    @Volatile private var discoveryStarted = false
+
+    private fun startDiscovery(g: BluetoothGatt) {
+        // Android can report the MTU change twice; discover only once.
+        if (discoveryStarted) return
+        discoveryStarted = true
+        g.discoverServices()
     }
 
     /** Connects and discovers services. */

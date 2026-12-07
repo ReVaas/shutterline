@@ -70,12 +70,17 @@ class CameraSession(
                 log("not bonded: asking Android to pair; confirm the code on both screens")
                 Bonding.ensureBonded(context, device)
                 log("bonded")
-                // After the codes are confirmed the camera drops the link and waits
-                // for the bonded phone; the controller scans for it and reconnects.
-                client.close()
-                gatt = null
-                _state.value = SessionState.Bonded
-                return
+                // Keep the same link: the camera may only register the phone during the
+                // connection in which pairing happened. Let encryption settle first.
+                delay(1_200)
+                if (!client.connected.value) {
+                    log("camera dropped the link after pairing; will find it again")
+                    client.close()
+                    gatt = null
+                    _state.value = SessionState.Bonded
+                    return
+                }
+                log("still connected after pairing: continuing on the same link")
             }
 
             _state.value = SessionState.Handshaking
