@@ -191,8 +191,7 @@ private fun CameraScreen(controller: CameraController, name: String) {
                     SessionState.Handshaking -> "Setting up…"
                     is SessionState.Ready -> buildString {
                         append("Connected")
-                        st.info.model?.let { append(" · $it") }
-                        st.info.firmware?.let { append(" · firmware $it") }
+                        st.info.firmware?.let { append(" · firmware ${it.trimStart('0')}") }
                         st.lastClockSync?.let { append("\nClock synced at ${it.format(time)}") }
                         st.lastLocationSync?.let { append("\nLocation sent at ${it.format(time)}") }
                     }
@@ -210,7 +209,10 @@ private fun CameraScreen(controller: CameraController, name: String) {
     }
 
     val ready = (status as? Status.Session)?.state is SessionState.Ready
-    if (ready) ShutterCard(controller)
+    if (ready) {
+        ShutterCard(controller)
+        SelfTestCard(controller)
+    }
 }
 
 @Composable
@@ -408,6 +410,53 @@ private fun UpdateCard() {
                     onClick = { check() },
                     enabled = ui !is UpdateUi.Checking && ui !is UpdateUi.Downloading,
                 ) { Text("Check for updates") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelfTestCard(controller: CameraController) {
+    var open by remember { mutableStateOf(false) }
+    val verbose by dev.revaas.shutterline.ConnectionLog.verbose.collectAsState()
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Self-test", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { open = !open }) { Text(if (open) "Hide" else "Show") }
+            }
+            if (!open) return@Column
+            Text(
+                "Each test writes its result to the connection log. The clock and location tests take a photo.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = { controller.clockTest() }, modifier = Modifier.fillMaxWidth()) { Text("Clock test") }
+            Text(
+                "Afterwards, open the photo on the camera and press DISP/BACK until the date and time show. " +
+                    "It should match the time in the log within a few seconds.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = { controller.locationTest() }, modifier = Modifier.fillMaxWidth()) { Text("Location test") }
+            Text(
+                "Needs location on (either mode). Afterwards, check the photo on the camera's info screen, " +
+                    "or in Google Photos once it's on the phone.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = { controller.inspectTimeData() }, modifier = Modifier.fillMaxWidth()) { Text("Read time and location data") }
+            Text(
+                "Lists the camera's time and location settings over Bluetooth, to work out time-zone sync. " +
+                    "Reads nothing else.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(
+                Modifier.fillMaxWidth().selectable(
+                    selected = verbose, role = Role.Switch,
+                    onClick = { dev.revaas.shutterline.ConnectionLog.verbose.value = !verbose },
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.Switch(checked = verbose, onCheckedChange = null)
+                Text("Detailed log (every step)", Modifier.padding(start = 12.dp))
             }
         }
     }
