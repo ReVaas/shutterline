@@ -1,7 +1,8 @@
 # Shutterline
 
 An open-source Android companion app for Fujifilm X-series cameras, built first
-for the X-T50. No account, no analytics, no cloud backend of its own.
+for the X-T50. No account, no analytics, no cloud backend of its own. The only
+internet use is the in-app update check, and only when you tap it.
 
 ## Roadmap
 

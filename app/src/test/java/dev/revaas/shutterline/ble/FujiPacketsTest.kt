@@ -58,3 +58,15 @@ class FujiPacketsTest {
         assertNull(FujiAdvert.parse(null))
     }
 }
+
+class UpdaterVersionTest {
+    private val u = dev.revaas.shutterline.update.Updater
+    @Test fun compares() {
+        assertTrue(u.compareVersions("v0.1.2", "v0.1.1") > 0)
+        assertTrue(u.compareVersions("v0.2.0", "v0.1.9") > 0)
+        assertTrue(u.compareVersions("v0.1.10", "v0.1.9") > 0)
+        assertEquals(0, u.compareVersions("v0.1.1", "0.1.1"))
+        assertTrue(u.compareVersions("v0.1.0", "0.1.0-dev") == 0)
+        assertTrue(u.compareVersions("v0.1.0", "v0.1.1") < 0)
+    }
+}

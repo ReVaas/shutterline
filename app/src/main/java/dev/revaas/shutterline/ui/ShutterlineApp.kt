@@ -53,6 +53,7 @@ import dev.revaas.shutterline.ble.FoundCamera
 import dev.revaas.shutterline.ble.FujiAdvert
 import dev.revaas.shutterline.ble.SessionState
 import dev.revaas.shutterline.data.LocationMode
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.format.DateTimeFormatter
 
@@ -79,6 +80,7 @@ fun ShutterlineApp(controller: CameraController) {
                 if (camera == null) PairScreen(controller) else CameraScreen(controller, camera!!.name)
                 LocationCard(controller)
                 LogCard()
+                UpdateCard()
             }
         }
     }
@@ -301,6 +303,84 @@ private fun LogCard() {
                     lines.joinToString("\n"),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                 )
+            }
+        }
+    }
+}
+
+private sealed interface UpdateUi {
+    data object Idle : UpdateUi
+    data object Checking : UpdateUi
+    data object UpToDate : UpdateUi
+    data class Available(val release: dev.revaas.shutterline.update.Updater.Release) : UpdateUi
+    data class Downloading(val progress: Float) : UpdateUi
+    data object NeedsPermission : UpdateUi
+    data class Error(val message: String) : UpdateUi
+}
+
+@Composable
+private fun UpdateCard() {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var ui by remember { mutableStateOf<UpdateUi>(UpdateUi.Idle) }
+    val updater = dev.revaas.shutterline.update.Updater
+
+    fun install(release: dev.revaas.shutterline.update.Updater.Release) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            ui = UpdateUi.NeedsPermission
+            context.startActivity(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    androidx.core.net.toUri("package:${context.packageName}"),
+                ),
+            )
+            return
+        }
+        scope.launch {
+            ui = UpdateUi.Downloading(0f)
+            ui = try {
+                val apk = updater.download(context, release) { p -> ui = UpdateUi.Downloading(p) }
+                updater.install(context, apk)
+                UpdateUi.Available(release)
+            } catch (e: Exception) {
+                UpdateUi.Error(e.message ?: "Download failed")
+            }
+        }
+    }
+
+    fun check() {
+        scope.launch {
+            ui = UpdateUi.Checking
+            ui = try {
+                val latest = updater.latest()
+                if (latest != null && updater.isNewer(latest)) UpdateUi.Available(latest) else UpdateUi.UpToDate
+            } catch (e: Exception) {
+                UpdateUi.Error(e.message ?: "Could not reach GitHub")
+            }
+        }
+    }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Updates", style = MaterialTheme.typography.titleMedium)
+            Text("Installed: ${dev.revaas.shutterline.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
+            when (val u = ui) {
+                UpdateUi.Idle -> {}
+                UpdateUi.Checking -> Text("Checking GitHub…")
+                UpdateUi.UpToDate -> Text("You have the latest version.")
+                is UpdateUi.Available -> Text("${u.release.tag} is available.")
+                is UpdateUi.Downloading -> Text("Downloading… ${(u.progress * 100).toInt()}%")
+                UpdateUi.NeedsPermission -> Text("Allow Shutterline to install updates, then come back and tap Install again.")
+                is UpdateUi.Error -> Text("Problem: ${u.message}")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val available = (ui as? UpdateUi.Available)?.release
+                if (available != null) Button(onClick = { install(available) }) { Text("Install ${available.tag}") }
+                else if (ui is UpdateUi.NeedsPermission) Button(onClick = { check() }) { Text("Check again") }
+                OutlinedButton(
+                    onClick = { check() },
+                    enabled = ui !is UpdateUi.Checking && ui !is UpdateUi.Downloading,
+                ) { Text("Check for updates") }
             }
         }
     }
