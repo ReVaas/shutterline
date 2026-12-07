@@ -13,7 +13,7 @@ val keystoreProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 fun signingValue(name: String): String? =
-    System.getenv(name) ?: keystoreProps.getProperty(name)
+    (System.getenv(name) ?: keystoreProps.getProperty(name))?.trim()?.takeIf { it.isNotEmpty() }
 
 android {
     namespace = "dev.revaas.shutterline"
