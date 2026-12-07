@@ -105,8 +105,19 @@ class CameraSession(
         // Fresh read on every connection; encrypted reads can fail briefly while
         // the link is being encrypted, so retry instead of dropping the link.
         val status = retryEncrypted { client.read(FujiGatt.SVC_PAIRING, FujiGatt.CHR_IDENTIFICATION) }
-        log("identification read: ${status.size} bytes")
-        client.write(FujiGatt.SVC_PAIRING, FujiGatt.CHR_IDENTIFICATION, FujiPackets.identificationAck(status))
+        // Bytes 2 and 3 are flags; bytes 0 and 1 may identify the phone, so they stay out of the log.
+        log("identification read: ${status.size} bytes, flags=%02x %02x".format(
+            status.getOrElse(2) { 0 }.toInt() and 0xFF, status.getOrElse(3) { 0 }.toInt() and 0xFF))
+        log("writing identification acknowledgement")
+        try {
+            client.write(FujiGatt.SVC_PAIRING, FujiGatt.CHR_IDENTIFICATION, FujiPackets.identificationAck(status))
+        } catch (e: GattException) {
+            throw GattException(
+                "The camera hung up during the handshake. Usually Android and the camera disagree about " +
+                    "the pairing: forget the camera in Android's Bluetooth settings and on the camera, then pair again",
+                e.status,
+            )
+        }
         log("identification acknowledged")
         client.write(FujiGatt.SVC_PAIRING, FujiGatt.CHR_CLIENT_NAME, FujiPackets.clientName(clientName))
         log("client name sent")

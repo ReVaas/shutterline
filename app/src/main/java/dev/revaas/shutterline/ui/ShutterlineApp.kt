@@ -104,6 +104,8 @@ private fun PairScreen(controller: CameraController) {
     var scanning by remember { mutableStateOf(false) }
     val found = remember { mutableStateListOf<FoundCamera>() }
     val startScan = withBluetooth { found.clear(); scanning = true }
+    var staleBond by remember { mutableStateOf<FoundCamera?>(null) }
+    val context = LocalContext.current
 
     LaunchedEffect(scanning) {
         if (!scanning) return@LaunchedEffect
@@ -127,6 +129,24 @@ private fun PairScreen(controller: CameraController) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             Button(onClick = startScan, enabled = !scanning) { Text(if (scanning) "Searching…" else "Search for cameras") }
+            staleBond?.let { cam ->
+                Text(
+                    "Android still remembers this camera from an earlier pairing. While the camera is in pairing " +
+                        "mode that old pairing no longer works. Open Bluetooth settings, find the camera (it may be " +
+                        "under \"Previously connected devices\"), tap the gear icon, then Forget. Come back and search again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        staleBond = null
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+                    }) { Text("Open Bluetooth settings") }
+                    TextButton(onClick = { staleBond = null; controller.pair(cam, cam.name ?: "Fujifilm camera") }) {
+                        Text("Try anyway")
+                    }
+                }
+            }
             found.forEach { cam ->
                 val label = cam.name ?: "Fujifilm camera"
                 val note = when (cam.advert.profile) {
@@ -138,7 +158,8 @@ private fun PairScreen(controller: CameraController) {
                     Modifier.fillMaxWidth()
                         .clickable(enabled = cam.advert.profile != FujiAdvert.Profile.BASIC) {
                             scanning = false
-                            controller.pair(cam, label)
+                            if (cam.device.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED) staleBond = cam
+                            else controller.pair(cam, label)
                         }
                         .padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
