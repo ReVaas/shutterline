@@ -44,8 +44,15 @@ Service `6514eb81…`, characteristic `7fcf49c6…`. Each action is two writes: 
 
 - Bonding with the 6-digit code works through Android's `createBond()`.
 - Reconnecting after bonding and then writing the identification acknowledgement made the
-  camera hang up (status 19), with identification flags `21 00`. 0.1.4 stays on the pairing
-  link instead, as fuji-bridge does on Android. *(tested, result pending)*
+  camera hang up (status 19), with identification flags `21 00`. Staying on the pairing link
+  (as fuji-bridge does on Android) fixed it. *(tested, 0.1.4)*
+- Once registered, every reconnect reads flags `01 00`, the acknowledgement is accepted and the
+  camera asks for the time straight away, then for a location every 10 seconds. *(tested)*
+- MTU 255 is granted. 14 services. `2a125640` and `deef7187` do not exist on this body; the
+  other 9 subscriptions succeed. *(tested)*
+- Device Information model string reads `FF240001`, firmware `01.32`. *(tested)*
+- The camera hangs up (status 19) when it sleeps or is switched off; scanning finds it again
+  when it wakes. *(tested)*
 
 ## Open questions
 
