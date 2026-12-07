@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import dev.revaas.shutterline.ConnectionLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 
@@ -24,7 +25,9 @@ object Bonding {
             override fun onReceive(c: Context, intent: Intent) {
                 val d = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                 if (d?.address != device.address) return
-                when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
+                val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+                ConnectionLog.add("bond state -> $state")
+                when (state) {
                     BluetoothDevice.BOND_BONDED -> result.complete(true)
                     BluetoothDevice.BOND_NONE -> result.complete(false)
                 }
@@ -35,7 +38,9 @@ object Bonding {
             ContextCompat.RECEIVER_EXPORTED,
         )
         try {
-            if (device.bondState != BluetoothDevice.BOND_BONDING && !device.createBond()) {
+            val started = device.bondState == BluetoothDevice.BOND_BONDING || device.createBond()
+            ConnectionLog.add("pairing request started=$started")
+            if (!started) {
                 throw GattException("Android refused to start pairing")
             }
             val ok = withTimeout(timeoutMs) { result.await() }

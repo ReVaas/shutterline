@@ -67,6 +67,7 @@ class CameraService : Service() {
         is Status.Session -> when (val s = status.state) {
             SessionState.Connecting, SessionState.Handshaking -> "Connecting"
             SessionState.AwaitingPairingConfirmation -> "Confirm the pairing code"
+            SessionState.Bonded -> "Paired, reconnecting"
             is SessionState.Ready -> "Connected" + (s.info.model?.let { " to $it" } ?: "")
             is SessionState.Failed -> "Connection failed, retrying"
             SessionState.Disconnected -> "Camera disconnected, looking again"

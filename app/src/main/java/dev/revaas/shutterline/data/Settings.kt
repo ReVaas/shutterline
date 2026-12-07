@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class LocationMode { OFF, WHILE_OPEN, ALWAYS }
 
-data class SavedCamera(val address: String, val name: String)
+data class SavedCamera(val address: String, val name: String, val tag: String? = null)
 
 /**
  * Small local settings store. Stays on the phone (backups are disabled in the
@@ -31,20 +31,21 @@ class Settings(context: Context) {
 
     fun saveCamera(camera: SavedCamera?) {
         prefs.edit {
-            if (camera == null) remove(KEY_ADDRESS).remove(KEY_NAME)
-            else putString(KEY_ADDRESS, camera.address).putString(KEY_NAME, camera.name)
+            if (camera == null) remove(KEY_ADDRESS).remove(KEY_NAME).remove(KEY_TAG)
+            else putString(KEY_ADDRESS, camera.address).putString(KEY_NAME, camera.name).putString(KEY_TAG, camera.tag)
         }
         _camera.value = camera
     }
 
     private fun readCamera(): SavedCamera? {
         val address = prefs.getString(KEY_ADDRESS, null) ?: return null
-        return SavedCamera(address, prefs.getString(KEY_NAME, null) ?: "Camera")
+        return SavedCamera(address, prefs.getString(KEY_NAME, null) ?: "Camera", prefs.getString(KEY_TAG, null))
     }
 
     private companion object {
         const val KEY_LOCATION = "location_mode"
         const val KEY_ADDRESS = "camera_address"
         const val KEY_NAME = "camera_name"
+        const val KEY_TAG = "camera_tag"
     }
 }

@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.Intent
 import dev.revaas.shutterline.ble.CameraScanner
+import dev.revaas.shutterline.ble.FoundCamera
 import dev.revaas.shutterline.ble.CameraSession
 import dev.revaas.shutterline.ble.SessionState
 import dev.revaas.shutterline.data.SavedCamera
@@ -61,28 +62,37 @@ class CameraController(private val app: Context) {
     val scanner = CameraScanner(app)
 
     /** First-time pairing with a camera found by the scanner. */
-    fun pair(device: BluetoothDevice, name: String) {
-        settings.saveCamera(SavedCamera(device.address, name))
+    fun pair(found: FoundCamera, name: String) {
+        ConnectionLog.clear()
+        ConnectionLog.add("pairing: advert type=${found.advert.typeByte} length=${found.advert.length} rssi=${found.rssi}")
+        settings.saveCamera(SavedCamera(found.device.address, name, found.advert.tag))
         connect()
     }
 
     /** Connects to the saved camera and keeps reconnecting until [disconnect]. */
     fun connect() {
-        val saved = settings.camera.value ?: return
+        if (settings.camera.value == null) return
         wanted = true
         app.startForegroundService(Intent(app, CameraService::class.java))
         runJob?.cancel()
         runJob = scope.launch {
             while (wanted) {
+                val saved = settings.camera.value ?: break
                 val device = findCamera(saved) ?: continue
                 val s = CameraSession(app, device, scope, location)
                 session.value = s
                 s.start()
+                if (s.state.value is SessionState.Ready && device.address != saved.address) {
+                    // The camera can use a different address once bonded; remember the new one.
+                    settings.saveCamera(saved.copy(address = device.address))
+                }
                 // Stay here until the link ends, then look for the camera again.
-                s.state.first { it is SessionState.Disconnected || it is SessionState.Failed }
+                val end = s.state.first {
+                    it is SessionState.Disconnected || it is SessionState.Failed || it is SessionState.Bonded
+                }
                 s.close()
                 session.value = null
-                if (wanted) delay(3_000)
+                if (wanted && end !is SessionState.Bonded) delay(3_000)
             }
         }
     }
@@ -93,11 +103,20 @@ class CameraController(private val app: Context) {
      */
     private suspend fun findCamera(saved: SavedCamera): BluetoothDevice? {
         searching.value = true
+        ConnectionLog.add("scanning for the camera")
         try {
-            return withTimeoutOrNull(60_000) {
-                scanner.scan().first { it.device.address == saved.address }.device
+            val found = withTimeoutOrNull(60_000) {
+                scanner.scan().first {
+                    it.device.address == saved.address || (saved.tag != null && it.advert.tag == saved.tag)
+                }
             }
+            ConnectionLog.add(
+                if (found == null) "camera not seen in 60 s"
+                else "camera seen: advert type=${found.advert.typeByte} bond=${found.device.bondState}",
+            )
+            return found?.device
         } catch (e: Exception) {
+            ConnectionLog.add("scan error: ${e.message}")
             delay(5_000)
             return null
         } finally {

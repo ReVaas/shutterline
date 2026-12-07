@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
+import dev.revaas.shutterline.ConnectionLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -48,6 +49,7 @@ class GattClient(private val context: Context, private val device: BluetoothDevi
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            ConnectionLog.add("link: state=$newState status=$status bond=${device.bondState}")
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 _connected.value = true
                 g.discoverServices()
@@ -59,6 +61,7 @@ class GattClient(private val context: Context, private val device: BluetoothDevi
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            ConnectionLog.add("services discovered: status=$status, ${g.services.size} services")
             if (status == BluetoothGatt.GATT_SUCCESS) connectResult?.complete(Unit)
             else connectResult?.completeExceptionally(GattException("service discovery failed", status))
         }

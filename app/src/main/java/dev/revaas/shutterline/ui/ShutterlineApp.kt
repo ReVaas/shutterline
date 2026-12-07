@@ -78,6 +78,7 @@ fun ShutterlineApp(controller: CameraController) {
                 val camera by controller.settings.camera.collectAsState()
                 if (camera == null) PairScreen(controller) else CameraScreen(controller, camera!!.name)
                 LocationCard(controller)
+                LogCard()
             }
         }
     }
@@ -128,13 +129,13 @@ private fun PairScreen(controller: CameraController) {
                 val note = when (cam.advert.profile) {
                     FujiAdvert.Profile.SECURE -> "ready to pair"
                     FujiAdvert.Profile.BASIC -> "older firmware: not supported yet"
-                    FujiAdvert.Profile.UNKNOWN -> "unknown mode"
+                    FujiAdvert.Profile.UNKNOWN -> "mode ${cam.advert.typeByte}: try pairing"
                 }
                 Row(
                     Modifier.fillMaxWidth()
-                        .clickable(enabled = cam.advert.profile == FujiAdvert.Profile.SECURE) {
+                        .clickable(enabled = cam.advert.profile != FujiAdvert.Profile.BASIC) {
                             scanning = false
-                            controller.pair(cam.device, label)
+                            controller.pair(cam, label)
                         }
                         .padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -162,6 +163,7 @@ private fun CameraScreen(controller: CameraController, name: String) {
                 is Status.Session -> when (val st = s.state) {
                     SessionState.Connecting -> "Connecting…"
                     SessionState.AwaitingPairingConfirmation -> "Confirm the 6-digit code on the camera and on the phone."
+                    SessionState.Bonded -> "Paired. Reconnecting…"
                     SessionState.Handshaking -> "Setting up…"
                     is SessionState.Ready -> buildString {
                         append("Connected")
@@ -262,6 +264,42 @@ private fun LocationCard(controller: CameraController) {
                 Text(
                     "Takes effect the next time you connect. Uses the connection notification; no background-location permission.",
                     style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LogCard() {
+    val context = LocalContext.current
+    val lines by dev.revaas.shutterline.ConnectionLog.lines.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Connection log", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { open = !open }) { Text(if (open) "Hide" else "Show (${lines.size})") }
+            }
+            if (open) {
+                Text(
+                    "No addresses or serial numbers are logged. Share it to send it to Claude.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, "Shutterline connection log")
+                            putExtra(android.content.Intent.EXTRA_TEXT, dev.revaas.shutterline.ConnectionLog.text())
+                        }
+                        context.startActivity(android.content.Intent.createChooser(send, "Share log"))
+                    }) { Text("Share") }
+                    OutlinedButton(onClick = { dev.revaas.shutterline.ConnectionLog.clear() }) { Text("Clear") }
+                }
+                Text(
+                    lines.joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                 )
             }
         }

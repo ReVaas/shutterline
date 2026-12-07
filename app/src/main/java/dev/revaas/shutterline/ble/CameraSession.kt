@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.content.Context
 import android.util.Log
+import dev.revaas.shutterline.ConnectionLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,6 +32,8 @@ sealed interface SessionState {
     data object Handshaking : SessionState
     data class Ready(val info: CameraInfo, val lastClockSync: LocalDateTime?, val lastLocationSync: LocalDateTime?) : SessionState
     data class Failed(val reason: String) : SessionState
+    /** Pairing finished; the camera drops the link and must be found again by scanning. */
+    data object Bonded : SessionState
     data object Disconnected : SessionState
 }
 
@@ -54,65 +57,85 @@ class CameraSession(
     private var notificationJob: Job? = null
 
     suspend fun start() {
+        val log = ConnectionLog::add
         try {
             _state.value = SessionState.Connecting
-            var client = GattClient(context, device).also { gatt = it }
+            log("connecting (bond=${bondName(device.bondState)})")
+            val client = GattClient(context, device).also { gatt = it }
             client.connect()
+            log("connected")
 
             if (device.bondState != BluetoothDevice.BOND_BONDED) {
                 _state.value = SessionState.AwaitingPairingConfirmation
+                log("not bonded: asking Android to pair; confirm the code on both screens")
                 Bonding.ensureBonded(context, device)
+                log("bonded")
                 // After the codes are confirmed the camera drops the link and waits
-                // for the now-bonded phone to come back.
+                // for the bonded phone; the controller scans for it and reconnects.
                 client.close()
-                delay(1_500)
-                _state.value = SessionState.Connecting
-                client = GattClient(context, device).also { gatt = it }
-                client.connect()
+                gatt = null
+                _state.value = SessionState.Bonded
+                return
             }
 
             _state.value = SessionState.Handshaking
             handshake(client)
             val info = readInfo(client)
+            log("ready: model=${info.model} firmware=${info.firmware}")
             _state.value = SessionState.Ready(info, null, null)
             watchDisconnect(client)
         } catch (e: Exception) {
             Log.w(TAG, "session failed", e)
+            val status = (e as? GattException)?.status?.takeIf { it >= 0 }?.let { " (status $it)" } ?: ""
+            log("FAILED: ${e.javaClass.simpleName}: ${e.message}$status")
             gatt?.close()
-            _state.value = SessionState.Failed(e.message ?: e.javaClass.simpleName)
+            gatt = null
+            _state.value = SessionState.Failed((e.message ?: e.javaClass.simpleName) + status)
         }
     }
 
+    private fun bondName(state: Int) = when (state) {
+        BluetoothDevice.BOND_BONDED -> "bonded"
+        BluetoothDevice.BOND_BONDING -> "bonding"
+        else -> "none"
+    }
+
     private suspend fun handshake(client: GattClient) {
+        val log = ConnectionLog::add
         // Fresh read on every connection; encrypted reads can fail briefly while
         // the link is being encrypted, so retry instead of dropping the link.
         val status = retryEncrypted { client.read(FujiGatt.SVC_PAIRING, FujiGatt.CHR_IDENTIFICATION) }
+        log("identification read: ${status.size} bytes")
         client.write(FujiGatt.SVC_PAIRING, FujiGatt.CHR_IDENTIFICATION, FujiPackets.identificationAck(status))
+        log("identification acknowledged")
         client.write(FujiGatt.SVC_PAIRING, FujiGatt.CHR_CLIENT_NAME, FujiPackets.clientName(clientName))
+        log("client name sent")
 
         // Start serving requests before subscribing so no early request is missed.
         notificationJob = scope.launch {
             client.notifications.collect { n -> handleNotification(client, n) }
         }
 
-        val required = listOf(
+        val subscriptions = listOf(
             FujiGatt.SVC_STATE to FujiGatt.CHR_STATE_IND_1,
             FujiGatt.SVC_STATE to FujiGatt.CHR_STATE_IND_2,
             FujiGatt.SVC_STATE to FujiGatt.CHR_TIME_REQUEST,
             FujiGatt.SVC_STATE to FujiGatt.CHR_LOCATION_REQUEST,
-            FujiGatt.SVC_SETTINGS to FujiGatt.CHR_SETTINGS_NOTIFY[0],
-            FujiGatt.SVC_SETTINGS to FujiGatt.CHR_SETTINGS_NOTIFY[1],
-        )
-        for ((svc, chr) in required) client.subscribe(svc, chr)
-
-        val optional = listOf(FujiGatt.SVC_STATE to FujiGatt.CHR_STATE_NOT_6) +
-            FujiGatt.CHR_SETTINGS_NOTIFY.drop(2).map { FujiGatt.SVC_SETTINGS to it }
-        for ((svc, chr) in optional) {
-            runCatching { client.subscribe(svc, chr) }.onFailure { Log.i(TAG, "optional subscribe $chr: ${it.message}") }
+            FujiGatt.SVC_STATE to FujiGatt.CHR_STATE_NOT_6,
+        ) + FujiGatt.CHR_SETTINGS_NOTIFY.map { FujiGatt.SVC_SETTINGS to it }
+        var ok = 0
+        for ((svc, chr) in subscriptions) {
+            runCatching { client.subscribe(svc, chr) }
+                .onSuccess { ok++ }
+                .onFailure { log("subscribe ${chr.toString().take(8)} failed: ${it.message}") }
         }
+        log("subscribed to $ok of ${subscriptions.size}")
 
-        client.subscribe(FujiGatt.SVC_SETTINGS, FujiGatt.CHR_LOCATION_INTERVAL)
-        client.write(FujiGatt.SVC_SETTINGS, FujiGatt.CHR_LOCATION_INTERVAL, FujiPackets.locationInterval())
+        runCatching {
+            client.subscribe(FujiGatt.SVC_SETTINGS, FujiGatt.CHR_LOCATION_INTERVAL)
+            client.write(FujiGatt.SVC_SETTINGS, FujiGatt.CHR_LOCATION_INTERVAL, FujiPackets.locationInterval())
+            log("location interval set")
+        }.onFailure { log("location interval failed: ${it.message}") }
     }
 
     private suspend fun <T> retryEncrypted(attempts: Int = 15, block: suspend () -> T): T {
@@ -124,6 +147,7 @@ class CameraSession(
                 val encryptionPending = e.status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION ||
                     e.status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION
                 if (!encryptionPending) throw e
+                ConnectionLog.add("encrypted read not ready yet (status ${e.status}), retrying")
                 last = e
                 delay(2_000)
             }
@@ -141,7 +165,7 @@ class CameraSession(
     private suspend fun handleNotification(client: GattClient, n: GattClient.Notification) {
         try {
             when (n.characteristic) {
-                FujiGatt.CHR_TIME_REQUEST -> syncClock(client)
+                FujiGatt.CHR_TIME_REQUEST -> { ConnectionLog.add("camera asked for the time"); syncClock(client) }
                 FujiGatt.CHR_LOCATION_REQUEST -> if (FujiPackets.isLocationRequest(n.value)) sendLocation(client)
             }
         } catch (e: Exception) {
@@ -157,7 +181,9 @@ class CameraSession(
     }
 
     private suspend fun sendLocation(client: GattClient) {
-        val fix = location.currentFix() ?: return
+        val fix = location.currentFix()
+        if (fix == null) { ConnectionLog.add("camera asked for location: not sent (off or no fix)"); return }
+        ConnectionLog.add("camera asked for location: sending")
         val utc = LocalDateTime.ofEpochSecond(fix.timeMillis / 1000, 0, ZoneOffset.UTC)
         client.write(
             FujiGatt.SVC_LOCATION, FujiGatt.CHR_LOCATION,
@@ -170,6 +196,7 @@ class CameraSession(
         scope.launch {
             client.connected.collect { connected ->
                 if (!connected && _state.value is SessionState.Ready) {
+                    ConnectionLog.add("camera disconnected")
                     notificationJob?.cancel()
                     _state.value = SessionState.Disconnected
                 }
