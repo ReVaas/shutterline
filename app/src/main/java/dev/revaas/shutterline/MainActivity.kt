@@ -10,6 +10,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { ShutterlineApp() }
+        setContent { ShutterlineApp(controller) }
+    }
+
+    // "Only while Shutterline is open" location mode keys off this.
+    override fun onStart() {
+        super.onStart()
+        controller.appVisible.value = true
+    }
+
+    override fun onStop() {
+        controller.appVisible.value = false
+        super.onStop()
     }
 }

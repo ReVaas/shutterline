@@ -15,6 +15,14 @@ for the X-T50. No account, no analytics, no cloud backend of its own.
    with optional help from Claude or Gemini to tune them.
 4. **Live view and remote control.**
 
+## Try it
+
+Every push builds a debug APK in GitHub Actions (Actions tab, latest run, artifact
+`shutterline-debug-apk`). Requires Android 13 or later and a camera on firmware
+with the secure Bluetooth profile (X-T50 1.30 or later).
+
+Protocol notes: [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+
 ## Clean-room notes
 
 Shutterline is written from scratch. Protocol knowledge comes from public,
