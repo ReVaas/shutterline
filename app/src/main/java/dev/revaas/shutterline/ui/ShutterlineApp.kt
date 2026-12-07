@@ -53,6 +53,7 @@ import dev.revaas.shutterline.ble.FoundCamera
 import dev.revaas.shutterline.ble.FujiAdvert
 import dev.revaas.shutterline.ble.SessionState
 import dev.revaas.shutterline.data.LocationMode
+import androidx.core.net.toUri
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.format.DateTimeFormatter
@@ -331,7 +332,7 @@ private fun UpdateCard() {
             context.startActivity(
                 android.content.Intent(
                     android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    androidx.core.net.toUri("package:${context.packageName}"),
+                    "package:${context.packageName}".toUri(),
                 ),
             )
             return
