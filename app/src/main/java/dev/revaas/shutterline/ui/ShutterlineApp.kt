@@ -355,6 +355,11 @@ private fun UpdateCard() {
             ui = try {
                 val latest = updater.latest()
                 if (latest != null && updater.isNewer(latest)) UpdateUi.Available(latest) else UpdateUi.UpToDate
+            } catch (e: java.net.UnknownHostException) {
+                UpdateUi.Error(
+                    "No internet for Shutterline. On GrapheneOS: Settings › Apps › Shutterline › " +
+                        "Permissions › Network › Allow. Then try again.",
+                )
             } catch (e: Exception) {
                 UpdateUi.Error(e.message ?: "Could not reach GitHub")
             }
