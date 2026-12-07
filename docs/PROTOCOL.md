@@ -1,0 +1,48 @@
+# Fujifilm Bluetooth LE protocol: what Shutterline uses
+
+Our own summary. Sources: furble (MIT), libfuji (MIT) and FujiKit's protocol notes (MIT),
+plus our own testing. Status column: **doc** = from public documentation, not yet
+confirmed by us; **tested** = confirmed on our X-T50 (firmware 1.32).
+
+## Finding the camera
+
+| Item | Detail | Status |
+|---|---|---|
+| Manufacturer data | Company ID `0x04D8`. Next byte is the profile: `01` secure, `02` basic | doc |
+| Secure advert | `01` + 5 ASCII characters (a short tag the camera derives itself) | doc |
+| Reconnect | A bonded secure camera must be seen advertising before it accepts a connection, so we scan first | doc |
+
+The X-T50 moved to the secure profile in firmware 1.30. Shutterline supports only the
+secure profile for now.
+
+## Secure pairing and every connection
+
+1. Connect. If Android has no bond yet, start bonding. The camera and the phone each show
+   the same 6-digit code, and the user confirms both.
+2. After the code is confirmed, the camera drops the link. Reconnect.
+3. Read the 4-byte identification status (`123d8f06…` / `f557d96b…`) and write back the same
+   bytes with byte 3 set to `0x20`. Do this on **every** connection, always from a fresh read. *(doc)*
+4. Write the client name, UTF-8 + NUL, at most 30 bytes (`85b9163e…`). The camera shows it. *(doc)*
+5. Subscribe: camera state `4c0020fe…` (`a68e3f66`, `bd17ba04`, `f9150137` time request,
+   `ad06c7b7` location request); settings `4e941240…` (`bf6dc9cf`, `75823784`, then the rest
+   best-effort). *(doc)*
+6. Subscribe to `c95d91ae…` (location interval) and write a u16 interval, 10 seconds. *(doc)*
+
+## Requests the camera makes
+
+| Camera notifies | We write | Format | Status |
+|---|---|---|---|
+| `f9150137` (any value) | `e872b11f…` / `b9bfd37f…` | 7 bytes: u16 year LE, month, day, hour, minute, second (local time) | doc |
+| `ad06c7b7` = `01 00` | `3b46ec2b…` / `0f36ec14…` | 23 bytes: int32 lat x1e7, int32 lon x1e7, int32 altitude m, 4 zero bytes, 7-byte time (UTC) | doc |
+
+## Shutter
+
+Service `6514eb81…`, characteristic `7fcf49c6…`. Each action is two writes: `01 00`, then
+`02 00` (press), `03 00` (half press / focus) or `00 00` (release). *(doc)*
+
+## Open questions
+
+- **Time zone**: no public source documents how to set the camera's time zone or UTC offset.
+  XApp has characteristics for it; to be found for interoperability.
+- **Preselected transfer** (images marked on the camera for transfer): not documented publicly.
+- Whether the X-T50 needs every optional subscription above.

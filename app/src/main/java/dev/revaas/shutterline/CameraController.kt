@@ -1,0 +1,149 @@
+package dev.revaas.shutterline
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.content.Context
+import android.content.Intent
+import dev.revaas.shutterline.ble.CameraScanner
+import dev.revaas.shutterline.ble.FoundCamera
+import dev.revaas.shutterline.ble.CameraSession
+import dev.revaas.shutterline.ble.SessionState
+import dev.revaas.shutterline.data.SavedCamera
+import dev.revaas.shutterline.data.Settings
+import dev.revaas.shutterline.location.PhoneLocation
+import dev.revaas.shutterline.service.CameraService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Overall connection status shown in the UI and the notification. */
+sealed interface Status {
+    data object Idle : Status
+    data object Searching : Status
+    data class Session(val state: SessionState) : Status
+}
+
+/**
+ * Owns the single camera connection for the whole app. The foreground service
+ * keeps the process alive while this is active; the UI only observes it.
+ */
+@SuppressLint("MissingPermission")
+class CameraController(private val app: Context) {
+
+    val settings = Settings(app)
+    val appVisible = MutableStateFlow(false)
+    private val location = PhoneLocation(app, settings.locationMode, appVisible)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val session = MutableStateFlow<CameraSession?>(null)
+    private val searching = MutableStateFlow(false)
+    private var runJob: Job? = null
+    /** True while the user wants to be connected; drives automatic reconnection. */
+    private var wanted = false
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val status: StateFlow<Status> = session.flatMapLatest { s ->
+        if (s == null) searching.flatMapLatest { flowOf(if (it) Status.Searching else Status.Idle) }
+        else s.state.flatMapLatest { flowOf(Status.Session(it)) }
+    }.stateIn(scope, SharingStarted.Eagerly, Status.Idle)
+
+    val scanner = CameraScanner(app)
+
+    /** First-time pairing with a camera found by the scanner. */
+    fun pair(found: FoundCamera, name: String) {
+        ConnectionLog.clear()
+        ConnectionLog.add("pairing: advert type=${found.advert.typeByte} length=${found.advert.length} rssi=${found.rssi}")
+        settings.saveCamera(SavedCamera(found.device.address, name, found.advert.tag))
+        connect()
+    }
+
+    /** Connects to the saved camera and keeps reconnecting until [disconnect]. */
+    fun connect() {
+        if (settings.camera.value == null) return
+        wanted = true
+        app.startForegroundService(Intent(app, CameraService::class.java))
+        runJob?.cancel()
+        runJob = scope.launch {
+            while (wanted) {
+                val saved = settings.camera.value ?: break
+                val device = findCamera(saved) ?: continue
+                val s = CameraSession(app, device, scope, location)
+                session.value = s
+                s.start()
+                if (s.state.value is SessionState.Ready && device.address != saved.address) {
+                    // The camera can use a different address once bonded; remember the new one.
+                    settings.saveCamera(saved.copy(address = device.address))
+                }
+                // Stay here until the link ends, then look for the camera again.
+                val end = s.state.first {
+                    it is SessionState.Disconnected || it is SessionState.Failed || it is SessionState.Bonded
+                }
+                s.close()
+                session.value = null
+                if (wanted && end !is SessionState.Bonded) delay(3_000)
+            }
+        }
+    }
+
+    /**
+     * A bonded secure camera only accepts a connection after it has been seen
+     * advertising, so scan for it first (up to a minute at a time).
+     */
+    private suspend fun findCamera(saved: SavedCamera): BluetoothDevice? {
+        searching.value = true
+        ConnectionLog.add("scanning for the camera")
+        try {
+            val found = withTimeoutOrNull(60_000) {
+                scanner.scan().first {
+                    it.device.address == saved.address || (saved.tag != null && it.advert.tag == saved.tag)
+                }
+            }
+            ConnectionLog.add(
+                if (found == null) "camera not seen in 60 s"
+                else "camera seen: advert type=${found.advert.typeByte} bond=${found.device.bondState}",
+            )
+            return found?.device
+        } catch (e: Exception) {
+            ConnectionLog.add("scan error: ${e.message}")
+            delay(5_000)
+            return null
+        } finally {
+            searching.value = false
+        }
+    }
+
+    fun disconnect() {
+        wanted = false
+        runJob?.cancel()
+        session.value?.close()
+        session.value = null
+        searching.value = false
+        app.stopService(Intent(app, CameraService::class.java))
+    }
+
+    /** Forgets the camera in Shutterline. The Android bond is removed in system settings. */
+    fun forget() {
+        disconnect()
+        settings.saveCamera(null)
+    }
+
+    fun takePhoto() = scope.launch { runCatching { session.value?.takePhoto() } }
+    fun halfPress(down: Boolean) = scope.launch {
+        runCatching {
+            session.value?.shutter(if (down) CameraSession.ShutterAction.HALF_PRESS else CameraSession.ShutterAction.RELEASE)
+        }
+    }
+    fun syncClockNow() = scope.launch { runCatching { session.value?.syncClockNow() } }
+}
