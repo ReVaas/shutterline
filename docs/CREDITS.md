@@ -1,0 +1,11 @@
+# Credits
+
+Public protocol documentation that informed Shutterline. Shutterline's code is
+our own; any code adapted from these projects will be marked at the point of
+use with its original copyright notice.
+
+| Project | Licence | Used for |
+|---|---|---|
+| [gkoh/furble](https://github.com/gkoh/furble) | MIT | Bluetooth LE pairing, shutter and location protocol |
+| [petabyt/libfuji](https://github.com/petabyt/libfuji) | MIT | Bluetooth LE and Wi-Fi (PTP/IP) protocol notes |
+| [maam00/fujikit](https://github.com/maam00/fujikit) | MIT | Protocol reference and per-firmware notes |
