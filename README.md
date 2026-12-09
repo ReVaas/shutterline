@@ -58,8 +58,8 @@ pair again. Share the connection log (bottom of the screen) when reporting a pro
 - Kotlin, Jetpack Compose, Gradle 8.14, AGP 8.13. Build with `./gradlew assembleDebug`;
   tests with `./gradlew testDebugUnitTest`.
 - Follows the ReVaas app conventions in
-  [`ReVaas/app-playbook`](https://github.com/ReVaas/app-playbook): one PR per version, tags
-  `vX.Y.Z` release through the shared workflow, the backlog lives in GitHub Issues.
+  `ReVaas/app-playbook`: one PR per version, `vX.Y.Z` tags trigger the release workflow, and
+  the backlog lives in GitHub Issues.
 - Protocol notes: [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
 ## Code layout

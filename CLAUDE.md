@@ -43,6 +43,9 @@ session: attach the repo read-only with add_repo if it isn't in the session yet.
   `SHUTTERLINE_KEYSTORE_BASE64` and `SHUTTERLINE_KEYSTORE_PASSWORD` (alias `shutterline`);
   `.github/workflows/release.yml` passes them on under the playbook names. There is no
   backup copy in Drive (the user's choice). Never change the key: it would force an uninstall.
+- **Workflows are local copies** of the playbook's `android-ci.yml` and `android-release.yml`
+  (header says which playbook commit): this repo is public and GitHub doesn't let a public
+  repo call workflows in the private playbook repo. Re-sync them when the playbook changes.
 - **Releases before the playbook** (0.1.0 to 0.1.5) came from a `release` branch and used the
   workflow run number as versionCode (all below 106).
 - **In-app update check** (`update/Updater.kt`): only on tap, against this repo's releases.
