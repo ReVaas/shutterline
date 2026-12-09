@@ -20,10 +20,10 @@ session: attach the repo read-only with add_repo if it isn't in the session yet.
 
 - Work on `claude/<topic>` branches. One pull request per version, with the version
   bump (`app/build.gradle.kts`) and a CHANGELOG.md entry. The user merges it; never merge your own PR.
-- After the user merges, tag the merge commit `vX.Y.Z`. Pushing tags through the session's
-  git proxy was refused before; create the tag with the REST API instead
-  (`gh api repos/ReVaas/shutterline/git/refs -f ref=refs/tags/vX.Y.Z -f sha=<merge sha>`).
-  GitHub Actions builds, signs and publishes the release. Don't build signed APKs in the session.
+- Merging the PR into `main` releases the app: the release workflow sees a versionName without
+  a `vX.Y.Z` tag, builds, signs and publishes it, and creates the tag itself. Sessions can't
+  push tags or create refs (refused by the session proxy), so don't try. Don't build signed
+  APKs in the session. A merge without a version bump releases nothing.
 - GitHub GraphQL is blocked in sessions: open PRs and issues with `gh api` (REST).
 - The backlog is GitHub Issues. Record decisions, follow-ups and anything a fresh
   session would need in issues, README.md, docs/PROTOCOL.md or this file before you finish.
