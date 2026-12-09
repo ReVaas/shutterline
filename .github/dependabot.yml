@@ -7,6 +7,17 @@ updates:
     groups:
       androidx:
         patterns: ["androidx.*"]
+    # The toolchain (AGP, Kotlin, Gradle) moves only through a playbook decision
+    # (CONVENTIONS.md section 2), so Dependabot proposes patch updates for it only.
+    ignore:
+      - dependency-name: "com.android.application"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "com.android.tools.build:gradle"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "org.jetbrains.kotlin*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "gradle"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
