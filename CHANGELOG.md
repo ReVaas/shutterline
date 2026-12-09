@@ -1,0 +1,36 @@
+# Changelog
+
+## [0.1.6] - 2026-12-09
+
+- Releases now follow the shared ReVaas process. Nothing changes in the app itself.
+
+## [0.1.5] - 2026-12-07
+
+- Self-test: clock test, location test, and a read-only look at the camera's time and
+  location data.
+- A quieter connection log, with a switch for the detailed version.
+- Location requests say why they weren't answered.
+
+## [0.1.4] - 2026-12-07
+
+- Pairing with the X-T50 works: Shutterline finishes setup on the connection where you
+  confirmed the code.
+
+## [0.1.3] - 2026-12-07
+
+- Warns when Android still remembers the camera from an earlier pairing.
+- The update check explains when Shutterline has no internet access (GrapheneOS Network
+  permission).
+
+## [0.1.2] - 2026-12-07
+
+- Check for updates and install them from inside the app.
+
+## [0.1.1] - 2026-12-07
+
+- Connection log you can share.
+- Finds the camera again after pairing.
+
+## [0.1.0] - 2026-12-07
+
+- First test build: Bluetooth pairing, remote shutter, clock sync and optional location sync.

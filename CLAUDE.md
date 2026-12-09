@@ -1,0 +1,55 @@
+# Instructions for this app's Claude session
+
+This is a ReVaas Android app. It follows the shared conventions in
+`ReVaas/app-playbook` (CONVENTIONS.md). Read that file before your first change in a
+session: attach the repo read-only with add_repo if it isn't in the session yet.
+
+## This app
+
+- Name: Shutterline · Package: `dev.revaas.shutterline` · Slug: `shutterline`
+- Session: "Shutterline app & repo", tag `app:shutterline`. The hub session ("Hub: phone,
+  inbox & playbook") routes phone items here and owns the playbook.
+- Companion app for Fujifilm X-series cameras, built for the user's X-T50 (body firmware
+  1.32). Separate from Relay: never put camera code in Relay's repo.
+
+## Working rules
+
+- Work on `claude/<topic>` branches. One pull request per version, with the version
+  bump (`app/build.gradle.kts`) and a CHANGELOG.md entry. The user merges it; never merge your own PR.
+- After the user merges, tag the merge commit `vX.Y.Z`. Pushing tags through the session's
+  git proxy was refused before; create the tag with the REST API instead
+  (`gh api repos/ReVaas/shutterline/git/refs -f ref=refs/tags/vX.Y.Z -f sha=<merge sha>`).
+  GitHub Actions builds, signs and publishes the release. Don't build signed APKs in the session.
+- GitHub GraphQL is blocked in sessions: open PRs and issues with `gh api` (REST).
+- The backlog is GitHub Issues. Record decisions, follow-ups and anything a fresh
+  session would need in issues, README.md, docs/PROTOCOL.md or this file before you finish.
+- Phone items arrive from the hub as messages: open or update an issue labelled
+  `from-phone` with the Drive file IDs and a summary.
+- Privacy: never put the user's email, passwords, keys or device identifiers (serial,
+  IMEI, IP or MAC addresses, the camera's advert tag) in code, commits, issues or logs.
+
+## App-specific notes
+
+- **Protocol knowledge** comes from public, permissively licensed sources (furble, libfuji,
+  FujiKit, fuji-bridge; all MIT) and our own tests, recorded in `docs/PROTOCOL.md` with a
+  doc/tested status. No GPL code (fudge) and no decompiled Fujifilm code ever goes in this
+  repo. Looking inside XApp is allowed only for interoperability gaps (EU Software Directive
+  Art. 6), only the parts needed, and the output stays in the session container.
+  Fujifilm's cloud services are out of scope.
+- **Pairing on the X-T50** (secure profile): bond with `createBond()`, then stay on the same
+  link for the identification handshake. Reconnecting first makes the camera hang up
+  (status 19). See `CameraSession.start()`.
+- **Signing:** the key predates the playbook and lives in the Actions secrets
+  `SHUTTERLINE_KEYSTORE_BASE64` and `SHUTTERLINE_KEYSTORE_PASSWORD` (alias `shutterline`);
+  `.github/workflows/release.yml` passes them on under the playbook names. There is no
+  backup copy in Drive (the user's choice). Never change the key: it would force an uninstall.
+- **Releases before the playbook** (0.1.0 to 0.1.5) came from a `release` branch and used the
+  workflow run number as versionCode (all below 106).
+- **In-app update check** (`update/Updater.kt`): only on tap, against this repo's releases.
+  It goes away once Relay's Apps screen ships; don't invest in it beyond clear error messages.
+- **Location sync** is off by default (Off / While open / Always while connected). It needs
+  no background-location permission; the Always mode relies on the foreground service.
+- **Connection log** (`ConnectionLog`): meant to be shared, so never log addresses, serials or
+  the advert tag. Confirmed features log only on change; the Detailed log switch shows every step.
+- **Testing** happens on the user's camera: they share the log from the app to Drive
+  (Relay > For Claude).

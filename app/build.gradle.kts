@@ -1,19 +1,16 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
-// Release signing comes from environment variables (CI secrets) or an
-// untracked keystore.properties file. Nothing secret lives in the repo.
-val keystoreProps = Properties().apply {
-    val f = rootProject.file("keystore.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
-}
-fun signingValue(name: String): String? =
-    (System.getenv(name) ?: keystoreProps.getProperty(name))?.trim()?.takeIf { it.isNotEmpty() }
+// Version: versionCode = MAJOR * 10000 + MINOR * 100 + PATCH (app-playbook CONVENTIONS.md section 3).
+val appVersionName = "0.1.6"
+val appVersionCode = 106
+
+// Release signing comes from environment variables so the key never lives in the repository
+// (CONVENTIONS.md section 5). Without them, release builds come out unsigned.
+val keystorePath: String? = System.getenv("SIGNING_KEYSTORE_PATH")
 
 android {
     namespace = "dev.revaas.shutterline"
@@ -23,18 +20,17 @@ android {
         applicationId = "dev.revaas.shutterline"
         minSdk = 33
         targetSdk = 36
-        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "0.1.0-dev"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     signingConfigs {
-        create("release") {
-            val path = signingValue("SHUTTERLINE_KEYSTORE_PATH")
-            if (path != null) {
-                storeFile = file(path)
-                storePassword = signingValue("SHUTTERLINE_KEYSTORE_PASSWORD")
-                keyAlias = signingValue("SHUTTERLINE_KEY_ALIAS")
-                keyPassword = signingValue("SHUTTERLINE_KEY_PASSWORD")
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")?.trim()
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")?.trim()
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")?.trim()
             }
         }
     }
@@ -44,7 +40,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (signingValue("SHUTTERLINE_KEYSTORE_PATH") != null) {
+            if (keystorePath != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
@@ -54,6 +50,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions {
+        // Unit tests cover pure logic; Android calls in passing return defaults instead of failing.
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -78,4 +79,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+}
+
+// Every release build runs the unit tests first, so a build that fails them never reaches the phone.
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    dependsOn("testReleaseUnitTest")
 }

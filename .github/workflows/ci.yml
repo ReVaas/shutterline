@@ -1,0 +1,13 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ReVaas/app-playbook/.github/workflows/android-ci.yml@main
