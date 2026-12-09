@@ -8,7 +8,11 @@ session: attach the repo read-only with add_repo if it isn't in the session yet.
 
 - Name: Shutterline · Package: `dev.revaas.shutterline` · Slug: `shutterline`
 - Session: "Shutterline app & repo", tag `app:shutterline`. The hub session ("Hub: phone,
-  inbox & playbook") routes phone items here and owns the playbook.
+  inbox & playbook") routes phone items here and owns the playbook. Reach it with the
+  claude-code-remote `send_message` tool, session ID `session_01MuCQEA4Tu7LDTaJF6dX9ef`.
+- Message the hub when: a PR is ready for the user to merge, the user must change a GitHub
+  setting or secret, a release is published (version and contents), a playbook rule doesn't
+  fit, or you're blocked.
 - Companion app for Fujifilm X-series cameras, built for the user's X-T50 (body firmware
   1.32). Separate from Relay: never put camera code in Relay's repo.
 
