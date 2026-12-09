@@ -49,10 +49,15 @@ class GattClient(private val context: Context, private val device: BluetoothDevi
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            ConnectionLog.add("link: state=$newState status=$status bond=${device.bondState}")
+            when {
+                newState == BluetoothProfile.STATE_CONNECTED -> ConnectionLog.detail("link up")
+                status == 19 -> ConnectionLog.add("link closed by the camera (asleep, off or refused)")
+                else -> ConnectionLog.add("link down: status=$status bond=${device.bondState}")
+            }
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 _connected.value = true
-                g.discoverServices()
+                // Ask for a large MTU first (as fuji-bridge does on Android), then discover.
+                if (!g.requestMtu(517)) startDiscovery(g)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 _connected.value = false
                 connectResult?.completeExceptionally(GattException("disconnected during connect", status))
@@ -61,7 +66,8 @@ class GattClient(private val context: Context, private val device: BluetoothDevi
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            ConnectionLog.add("services discovered: status=$status, ${g.services.size} services")
+            if (status == BluetoothGatt.GATT_SUCCESS) ConnectionLog.detail("services discovered: ${g.services.size}")
+            else ConnectionLog.add("service discovery failed: status=$status")
             if (status == BluetoothGatt.GATT_SUCCESS) connectResult?.complete(Unit)
             else connectResult?.completeExceptionally(GattException("service discovery failed", status))
         }
@@ -79,12 +85,22 @@ class GattClient(private val context: Context, private val device: BluetoothDevi
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            pending?.complete(status to null)
+            ConnectionLog.detail("mtu: $mtu (status $status)")
+            if (connectResult != null) startDiscovery(g) else pending?.complete(status to null)
         }
 
         override fun onCharacteristicChanged(
             g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray,
         ) { _notifications.tryEmit(Notification(c.uuid, value)) }
+    }
+
+    @Volatile private var discoveryStarted = false
+
+    private fun startDiscovery(g: BluetoothGatt) {
+        // Android can report the MTU change twice; discover only once.
+        if (discoveryStarted) return
+        discoveryStarted = true
+        g.discoverServices()
     }
 
     /** Connects and discovers services. */
@@ -107,6 +123,19 @@ class GattClient(private val context: Context, private val device: BluetoothDevi
         _connected.value = false
         pending?.completeExceptionally(GattException("closed"))
     }
+
+    data class CharInfo(val service: UUID, val uuid: UUID, val properties: Int)
+
+    /** Characteristics of the given services, for diagnostics. */
+    fun characteristics(services: Set<UUID>): List<CharInfo> =
+        gatt?.services.orEmpty().filter { it.uuid in services }
+            .flatMap { s -> s.characteristics.map { CharInfo(s.uuid, it.uuid, it.properties) } }
+
+    /** Finds a characteristic in whichever service holds it. */
+    fun find(characteristic: UUID): CharInfo? =
+        gatt?.services.orEmpty().firstNotNullOfOrNull { s ->
+            s.getCharacteristic(characteristic)?.let { CharInfo(s.uuid, it.uuid, it.properties) }
+        }
 
     fun hasCharacteristic(service: UUID, characteristic: UUID): Boolean =
         gatt?.getService(service)?.getCharacteristic(characteristic) != null

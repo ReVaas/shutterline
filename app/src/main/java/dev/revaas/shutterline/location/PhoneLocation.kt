@@ -28,15 +28,27 @@ class PhoneLocation(
 
     private val manager = context.getSystemService(LocationManager::class.java)
 
+    @Volatile private var reason = "not asked yet"
+
+    override fun whyNot(): String = reason
+
     override suspend fun currentFix(): LocationProvider.Fix? {
-        val allowed = when (mode.value) {
-            LocationMode.OFF -> false
-            LocationMode.WHILE_OPEN -> appVisible.value
-            LocationMode.ALWAYS -> true
+        reason = when {
+            mode.value == LocationMode.OFF -> "location is off"
+            mode.value == LocationMode.WHILE_OPEN && !appVisible.value -> "Shutterline is not on screen"
+            !hasPermission() -> "no location permission"
+            providers().isEmpty() -> "phone location is switched off"
+            else -> ""
         }
-        if (!allowed || !hasPermission()) return null
-        val location = recent() ?: fresh() ?: return null
-        return LocationProvider.Fix(location.latitude, location.longitude, location.altitude, location.time)
+        if (reason.isNotEmpty()) return null
+        val location = recent() ?: fresh()
+        if (location == null) {
+            reason = "no fix from the phone yet"
+            return null
+        }
+        return LocationProvider.Fix(
+            location.latitude, location.longitude, location.altitude, location.time, location.accuracy,
+        )
     }
 
     private fun hasPermission() =

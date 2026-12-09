@@ -1,10 +1,21 @@
+# Copy of ReVaas/app-playbook .github/workflows/android-release.yml at d407df3 (PR #3).
+# Shutterline is public and can't call workflows in the private playbook repo, so it
+# carries this copy (see CLAUDE.md). Keep it in step with the playbook.
+# Shutterline's signing key predates the playbook: it is read from the original
+# SHUTTERLINE_KEYSTORE_* secrets (alias shutterline), the same key as 0.1.x.
+#
+# Merging a PR into main releases the app when its versionName is new; pushing a
+# vX.Y.Z tag by hand also works.
 name: Release
 
-# Push to the `release` branch to build a signed APK and publish it as a GitHub
-# release. The version comes from the VERSION file; the workflow creates the tag.
 on:
   push:
-    branches: [release]
+    branches: [main]
+    tags: ["v*.*.*"]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -12,37 +23,144 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Read version
-        run: echo "TAG=v$(tr -d ' \n' < VERSION)" >> "$GITHUB_ENV"
-      - name: Restore signing key
-        env:
-          KEYSTORE_BASE64: ${{ secrets.SHUTTERLINE_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then echo "Signing secrets are missing"; exit 1; fi
-          printf "%s" "$KEYSTORE_BASE64" | tr -d " \r\n\t" | base64 -d > "$RUNNER_TEMP/release.jks"
-      - name: Build signed APK
-        env:
-          SHUTTERLINE_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
-          SHUTTERLINE_KEYSTORE_PASSWORD: ${{ secrets.SHUTTERLINE_KEYSTORE_PASSWORD }}
-          SHUTTERLINE_KEY_ALIAS: shutterline
-          SHUTTERLINE_KEY_PASSWORD: ${{ secrets.SHUTTERLINE_KEYSTORE_PASSWORD }}
-          VERSION_NAME: ${{ env.TAG }}
-          VERSION_CODE: ${{ github.run_number }}
-        run: |
-          ./gradlew --no-daemon testDebugUnitTest assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "shutterline-${TAG}.apk"
-          rm -f "$RUNNER_TEMP/release.jks"
-      - name: Publish release
+
+      - name: Decide what to release
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          MODULE: app
         run: |
-          gh release create "$TAG" --target "$GITHUB_SHA" "shutterline-${TAG}.apk" \
-            --title "Shutterline $TAG" --prerelease \
-            --notes "Test build. Install on Android 13+; see README for pairing steps."
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="$GITHUB_REF_NAME"
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Tag $tag is not vMAJOR.MINOR.PATCH"; exit 1
+            fi
+            echo "mode=tag" >> "$GITHUB_OUTPUT"
+            echo "expected=${tag#v}" >> "$GITHUB_OUTPUT"
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Push to a branch: release only if this version hasn't been tagged yet.
+          # Quick look at the build file first, so ordinary merges cost no build.
+          guess=$(grep -hE 'ersionName[^=]*=[^"]*"[0-9]+\.[0-9]+\.[0-9]+"' "$MODULE/build.gradle.kts" 2>/dev/null \
+                  | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+          echo "mode=merge" >> "$GITHUB_OUTPUT"
+          if [ -n "$guess" ] && gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$guess" >/dev/null 2>&1; then
+            echo "v$guess is already released; nothing to do."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.plan.outputs.go == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.plan.outputs.go == 'true'
+
+      - name: Restore the signing key
+        if: steps.plan.outputs.go == 'true'
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SHUTTERLINE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "::error::The SHUTTERLINE_KEYSTORE_* secrets are not set in this repo (CONVENTIONS.md section 5)"; exit 1
+          fi
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Test and build the release APK
+        if: steps.plan.outputs.go == 'true'
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SHUTTERLINE_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: shutterline
+          SIGNING_KEY_PASSWORD: ${{ secrets.SHUTTERLINE_KEYSTORE_PASSWORD }}
+        run: ./gradlew :app:testReleaseUnitTest :app:assembleRelease --no-daemon
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Verify and describe the APK
+        id: apk
+        if: steps.plan.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          EXPECTED: ${{ steps.plan.outputs.expected }}
+          SLUG: shutterline
+          MODULE: app
+        run: |
+          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          src=$(ls "$MODULE"/build/outputs/apk/release/*.apk | grep -v unsigned | head -1 || true)
+          if [ -z "$src" ]; then echo "::error::No signed release APK (are the signing secrets set?)"; exit 1; fi
+          "$bt/apksigner" verify "$src"
+          badging=$("$bt/aapt2" dump badging "$src" | head -1)
+          pkg=$(sed -n "s/.* name='\([^']*\)'.*/\1/p" <<<"$badging")
+          code=$(sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" <<<"$badging")
+          name=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<<"$badging")
+          if [[ ! "$name" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::versionName $name is not MAJOR.MINOR.PATCH"; exit 1
+          fi
+          min_code=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+          if [ "$MODE" = tag ] && [ "$name" != "$EXPECTED" ]; then
+            echo "::error::versionName $name does not match tag v$EXPECTED"; exit 1
+          fi
+          if [ "$code" -lt "$min_code" ]; then
+            echo "::error::versionCode $code is below $min_code (CONVENTIONS.md section 3)"; exit 1
+          fi
+          publish=true
+          if [ "$MODE" = merge ] && gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$name" >/dev/null 2>&1; then
+            echo "v$name is already released; nothing to publish."
+            publish=false
+          fi
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          apk="$SLUG-$name.apk"
+          cp "$src" "$out/$apk"
+          sha=$(sha256sum "$out/$apk" | cut -d' ' -f1)
+          echo "$sha  $apk" > "$out/$apk.sha256"
+          signer=$("$bt/apksigner" verify --print-certs "$src" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          jq -n --arg package "$pkg" --arg versionName "$name" --argjson versionCode "$code" \
+                --arg apk "$apk" --arg sha256 "$sha" --arg signerSha256 "$signer" \
+                '{package:$package, versionName:$versionName, versionCode:$versionCode, apk:$apk, sha256:$sha256, signerSha256:$signerSha256}' \
+                > "$out/release.json"
+          cat "$out/release.json"
+          echo "dir=$out" >> "$GITHUB_OUTPUT"
+          echo "version=$name" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes from CHANGELOG.md
+        if: steps.apk.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.apk.outputs.version }}
+        run: |
+          notes="$RUNNER_TEMP/notes.md"
+          if [ -f CHANGELOG.md ]; then
+            awk -v v="$VERSION" '
+              $0 ~ "^## \\[" v "\\]" {on=1; next}
+              on && /^## \[/ {exit}
+              on {print}' CHANGELOG.md > "$notes"
+          fi
+          if [ ! -s "$notes" ]; then echo "No changelog entry for $VERSION." > "$notes"; fi
+
+      - name: Publish the GitHub Release
+        if: steps.apk.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIR: ${{ steps.apk.outputs.dir }}
+          VERSION: ${{ steps.apk.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # A release made in GitHub's UI for a pushed tag: attach or replace the files.
+            gh release upload "$tag" "$DIR"/* --clobber
+          else
+            # Creates the tag on this commit when it doesn't exist yet (merge mode).
+            gh release create "$tag" "$DIR"/* --target "$GITHUB_SHA" \
+              --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

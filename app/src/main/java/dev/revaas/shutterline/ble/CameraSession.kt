@@ -16,12 +16,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 /** A fix to send to the camera, or null if location sync is off or no fix is available. */
-fun interface LocationProvider {
+interface LocationProvider {
+    /** A fix the user's location setting allows us to send, or null (see [whyNot]). */
     suspend fun currentFix(): Fix?
 
-    data class Fix(val latitude: Double, val longitude: Double, val altitudeMetres: Double, val timeMillis: Long)
+    /** Why the last [currentFix] returned null, in plain words. */
+    fun whyNot(): String
+
+    data class Fix(
+        val latitude: Double, val longitude: Double, val altitudeMetres: Double,
+        val timeMillis: Long, val accuracyMetres: Float,
+    )
 }
 
 data class CameraInfo(val model: String?, val firmware: String?)
@@ -60,28 +68,33 @@ class CameraSession(
         val log = ConnectionLog::add
         try {
             _state.value = SessionState.Connecting
-            log("connecting (bond=${bondName(device.bondState)})")
+            ConnectionLog.detail("connecting (bond=${bondName(device.bondState)})")
             val client = GattClient(context, device).also { gatt = it }
             client.connect()
-            log("connected")
+            ConnectionLog.detail("connected")
 
             if (device.bondState != BluetoothDevice.BOND_BONDED) {
                 _state.value = SessionState.AwaitingPairingConfirmation
                 log("not bonded: asking Android to pair; confirm the code on both screens")
                 Bonding.ensureBonded(context, device)
                 log("bonded")
-                // After the codes are confirmed the camera drops the link and waits
-                // for the bonded phone; the controller scans for it and reconnects.
-                client.close()
-                gatt = null
-                _state.value = SessionState.Bonded
-                return
+                // Keep the same link: the camera may only register the phone during the
+                // connection in which pairing happened. Let encryption settle first.
+                delay(1_200)
+                if (!client.connected.value) {
+                    log("camera dropped the link after pairing; will find it again")
+                    client.close()
+                    gatt = null
+                    _state.value = SessionState.Bonded
+                    return
+                }
+                log("still connected after pairing: continuing on the same link")
             }
 
             _state.value = SessionState.Handshaking
             handshake(client)
             val info = readInfo(client)
-            log("ready: model=${info.model} firmware=${info.firmware}")
+            log("connected and ready (firmware ${info.firmware})")
             _state.value = SessionState.Ready(info, null, null)
             watchDisconnect(client)
         } catch (e: Exception) {
@@ -105,11 +118,22 @@ class CameraSession(
         // Fresh read on every connection; encrypted reads can fail briefly while
         // the link is being encrypted, so retry instead of dropping the link.
         val status = retryEncrypted { client.read(FujiGatt.SVC_PAIRING, FujiGatt.CHR_IDENTIFICATION) }
-        log("identification read: ${status.size} bytes")
-        client.write(FujiGatt.SVC_PAIRING, FujiGatt.CHR_IDENTIFICATION, FujiPackets.identificationAck(status))
-        log("identification acknowledged")
+        // Bytes 2 and 3 are flags; bytes 0 and 1 may identify the phone, so they stay out of the log.
+        ConnectionLog.detail("identification read: ${status.size} bytes, flags=%02x %02x".format(
+            status.getOrElse(2) { 0 }.toInt() and 0xFF, status.getOrElse(3) { 0 }.toInt() and 0xFF))
+        ConnectionLog.detail("writing identification acknowledgement")
+        try {
+            client.write(FujiGatt.SVC_PAIRING, FujiGatt.CHR_IDENTIFICATION, FujiPackets.identificationAck(status))
+        } catch (e: GattException) {
+            throw GattException(
+                "The camera hung up during the handshake. Usually Android and the camera disagree about " +
+                    "the pairing: forget the camera in Android's Bluetooth settings and on the camera, then pair again",
+                e.status,
+            )
+        }
+        ConnectionLog.detail("identification acknowledged")
         client.write(FujiGatt.SVC_PAIRING, FujiGatt.CHR_CLIENT_NAME, FujiPackets.clientName(clientName))
-        log("client name sent")
+        ConnectionLog.detail("client name sent")
 
         // Start serving requests before subscribing so no early request is missed.
         notificationJob = scope.launch {
@@ -127,14 +151,17 @@ class CameraSession(
         for ((svc, chr) in subscriptions) {
             runCatching { client.subscribe(svc, chr) }
                 .onSuccess { ok++ }
-                .onFailure { log("subscribe ${chr.toString().take(8)} failed: ${it.message}") }
+                .onFailure {
+                    val line = "subscribe ${chr.toString().take(8)} failed: ${it.message}"
+                    if (chr in FujiGatt.KNOWN_ABSENT_ON_XT50) ConnectionLog.detail(line) else log(line)
+                }
         }
-        log("subscribed to $ok of ${subscriptions.size}")
+        ConnectionLog.detail("subscribed to $ok of ${subscriptions.size}")
 
         runCatching {
             client.subscribe(FujiGatt.SVC_SETTINGS, FujiGatt.CHR_LOCATION_INTERVAL)
             client.write(FujiGatt.SVC_SETTINGS, FujiGatt.CHR_LOCATION_INTERVAL, FujiPackets.locationInterval())
-            log("location interval set")
+            ConnectionLog.detail("location interval set")
         }.onFailure { log("location interval failed: ${it.message}") }
     }
 
@@ -165,11 +192,15 @@ class CameraSession(
     private suspend fun handleNotification(client: GattClient, n: GattClient.Notification) {
         try {
             when (n.characteristic) {
-                FujiGatt.CHR_TIME_REQUEST -> { ConnectionLog.add("camera asked for the time"); syncClock(client) }
+                FujiGatt.CHR_TIME_REQUEST -> {
+                    syncClock(client)
+                    ConnectionLog.detail("camera asked for the time: answered")
+                }
                 FujiGatt.CHR_LOCATION_REQUEST -> if (FujiPackets.isLocationRequest(n.value)) sendLocation(client)
             }
         } catch (e: Exception) {
             Log.w(TAG, "request from camera failed", e)
+            ConnectionLog.add("answering the camera failed: ${e.message}")
         }
     }
 
@@ -182,8 +213,15 @@ class CameraSession(
 
     private suspend fun sendLocation(client: GattClient) {
         val fix = location.currentFix()
-        if (fix == null) { ConnectionLog.add("camera asked for location: not sent (off or no fix)"); return }
-        ConnectionLog.add("camera asked for location: sending")
+        if (fix == null) {
+            ConnectionLog.onChange("location", "location requests: not answered (${location.whyNot()})")
+            return
+        }
+        ConnectionLog.onChange("location", "location requests: answering")
+        writeFix(client, fix)
+    }
+
+    private suspend fun writeFix(client: GattClient, fix: LocationProvider.Fix) {
         val utc = LocalDateTime.ofEpochSecond(fix.timeMillis / 1000, 0, ZoneOffset.UTC)
         client.write(
             FujiGatt.SVC_LOCATION, FujiGatt.CHR_LOCATION,
@@ -227,6 +265,69 @@ class CameraSession(
         delay(150)
         shutter(ShutterAction.RELEASE)
     }
+
+    // ---- Self-tests -------------------------------------------------------------
+
+    private val clock = DateTimeFormatter.ofPattern("HH:mm:ss")
+
+    /** Syncs the clock, then takes a photo, so its recorded time can be compared with the log. */
+    suspend fun clockTest() {
+        val client = gatt ?: return ConnectionLog.add("clock test: not connected")
+        syncClock(client)
+        val zone = java.time.ZoneId.systemDefault()
+        ConnectionLog.add("clock test: sent phone time ${LocalDateTime.now().format(clock)} ($zone, UTC${java.time.ZonedDateTime.now().offset})")
+        delay(1_000)
+        takePhoto()
+        ConnectionLog.add("clock test: photo taken at phone time ${LocalDateTime.now().format(clock)}. Compare with the photo's time on the camera.")
+    }
+
+    /** Sends a fresh location, then takes a photo that should carry it. Respects the location setting. */
+    suspend fun locationTest() {
+        val client = gatt ?: return ConnectionLog.add("location test: not connected")
+        val fix = location.currentFix()
+        if (fix == null) {
+            ConnectionLog.add("location test: no location to send (${location.whyNot()})")
+            return
+        }
+        val ageSeconds = (System.currentTimeMillis() - fix.timeMillis) / 1000
+        writeFix(client, fix)
+        ConnectionLog.add("location test: sent a fix, accuracy about ${fix.accuracyMetres.toInt()} m, ${ageSeconds} s old")
+        delay(1_000)
+        takePhoto()
+        ConnectionLog.add("location test: photo taken at ${LocalDateTime.now().format(clock)}. Check it for a location.")
+    }
+
+    /**
+     * Lists the time and location characteristics and reads the readable ones. Only these
+     * services are read: others can hold identifiers or Wi-Fi credentials.
+     */
+    suspend fun inspectTimeData() {
+        val client = gatt ?: return ConnectionLog.add("time data: not connected")
+        val tz = client.find(FujiGatt.CHR_UTC_TIME_ZONE)
+        val services = setOf(FujiGatt.SVC_TIME, FujiGatt.SVC_LOCATION) + listOfNotNull(tz?.service)
+        val chars = client.characteristics(services)
+        ConnectionLog.add("time data: ${chars.size} characteristics in ${services.size} services" +
+            (tz?.let { "; time-zone characteristic is in service ${it.service.toString().take(8)}" } ?: "; no time-zone characteristic"))
+        for (c in chars) {
+            val line = "  ${c.service.toString().take(8)}/${c.uuid.toString().take(8)} ${props(c.properties)}"
+            if (c.properties and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_READ != 0) {
+                val value = runCatching { client.read(c.service, c.uuid) }
+                ConnectionLog.add(line + value.fold({ " = ${it.toHex()}" }, { " read failed: ${it.message}" }))
+            } else {
+                ConnectionLog.add(line)
+            }
+        }
+    }
+
+    private fun props(p: Int): String = buildString {
+        if (p and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_READ != 0) append('R')
+        if (p and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE != 0) append('W')
+        if (p and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) append('w')
+        if (p and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) append('N')
+        if (p and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_INDICATE != 0) append('I')
+    }
+
+    private fun ByteArray.toHex() = joinToString(" ") { "%02x".format(it) }
 
     fun close() {
         notificationJob?.cancel()

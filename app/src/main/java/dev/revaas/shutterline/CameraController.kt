@@ -103,17 +103,14 @@ class CameraController(private val app: Context) {
      */
     private suspend fun findCamera(saved: SavedCamera): BluetoothDevice? {
         searching.value = true
-        ConnectionLog.add("scanning for the camera")
+        ConnectionLog.detail("scanning for the camera")
         try {
             val found = withTimeoutOrNull(60_000) {
                 scanner.scan().first {
                     it.device.address == saved.address || (saved.tag != null && it.advert.tag == saved.tag)
                 }
             }
-            ConnectionLog.add(
-                if (found == null) "camera not seen in 60 s"
-                else "camera seen: advert type=${found.advert.typeByte} bond=${found.device.bondState}",
-            )
+            ConnectionLog.onChange("scan", if (found == null) "camera not found yet (still looking)" else "camera found")
             return found?.device
         } catch (e: Exception) {
             ConnectionLog.add("scan error: ${e.message}")
@@ -145,5 +142,8 @@ class CameraController(private val app: Context) {
             session.value?.shutter(if (down) CameraSession.ShutterAction.HALF_PRESS else CameraSession.ShutterAction.RELEASE)
         }
     }
+    fun clockTest() = scope.launch { runCatching { session.value?.clockTest() }.onFailure { ConnectionLog.add("clock test failed: ${it.message}") } }
+    fun locationTest() = scope.launch { runCatching { session.value?.locationTest() }.onFailure { ConnectionLog.add("location test failed: ${it.message}") } }
+    fun inspectTimeData() = scope.launch { runCatching { session.value?.inspectTimeData() }.onFailure { ConnectionLog.add("time data failed: ${it.message}") } }
     fun syncClockNow() = scope.launch { runCatching { session.value?.syncClockNow() } }
 }
