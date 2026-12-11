@@ -25,6 +25,9 @@ session: attach the repo read-only with add_repo if it isn't in the session yet.
   push tags or create refs (refused by the session proxy), so don't try. Don't build signed
   APKs in the session. A merge without a version bump releases nothing.
 - GitHub GraphQL is blocked in sessions: open PRs and issues with `gh api` (REST).
+- **Always give the user a direct link for any step they must do** (merge a PR, add a
+  topic, delete a branch, change a setting or secret), plus the shortest tap path. This is
+  the user's standing preference (app-playbook PR #4).
 - The backlog is GitHub Issues. Record decisions, follow-ups and anything a fresh
   session would need in issues, README.md, docs/PROTOCOL.md or this file before you finish.
 - Phone items arrive from the hub as messages: open or update an issue labelled
