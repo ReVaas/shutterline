@@ -16,9 +16,11 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "org.jetbrains.kotlin*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "gradle-wrapper"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "gradle"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: monthly
+# GitHub Actions versions are kept up to date in ReVaas/app-playbook, whose shared
+# workflows every app calls; app repos don't track them separately.
+# Shutterline carries copies of those workflows (see CLAUDE.md): their action versions
+# follow the playbook when the copies are re-synced, not separate Dependabot bumps.
