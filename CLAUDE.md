@@ -10,9 +10,11 @@ session: attach the repo read-only with add_repo if it isn't in the session yet.
 - Session: "Shutterline app & repo", tag `app:shutterline`. The hub session ("Hub: phone,
   inbox & playbook") routes phone items here and owns the playbook. Reach it with the
   claude-code-remote `send_message` tool, session ID `session_01MuCQEA4Tu7LDTaJF6dX9ef`.
-- Message the hub when: a PR is ready for the user to merge, the user must change a GitHub
-  setting or secret, a release is published (version and contents), a playbook rule doesn't
-  fit, or you're blocked.
+- This session owns Shutterline end to end: code, issues, PRs, Dependabot, CI, merges and
+  releases (user directive, 2026-12-12). The hub doesn't review or advise. It only routes
+  phone items (Drive file IDs plus a short summary; analyse them here) and playbook changes
+  to adopt. Send the user release links and decisions directly. Tell the hub only the
+  version you release, for the phone notebook.
 - Companion app for Fujifilm X-series cameras, built for the user's X-T50 (body firmware
   1.32). Separate from Relay: never put camera code in Relay's repo.
 
@@ -23,7 +25,7 @@ session: attach the repo read-only with add_repo if it isn't in the session yet.
 - **You merge your own PRs** (user decision, 2026-12-12) with
   `scripts/merge-pr.sh <number>` once CI is green; it refuses drafts, conflicts and
   unfinished or failed checks. Never merge another way (no GraphQL, no force pushes).
-  Afterwards give the user the release link and tell the hub.
+  Afterwards give the user the release link, and tell the hub the released version.
 - Ask the user first (and wait for their OK) when a PR adds an Android permission,
   changes the package name, signing or the release workflow, or could lose user data.
   Dependabot patch updates may be merged once green; bigger ones go into a version PR
