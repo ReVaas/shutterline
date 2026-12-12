@@ -73,4 +73,31 @@ session: attach the repo read-only with add_repo if it isn't in the session yet.
 - **Connection log** (`ConnectionLog`): meant to be shared, so never log addresses, serials or
   the advert tag. Confirmed features log only on change; the Detailed log switch shows every step.
 - **Testing** happens on the user's camera: they share the log from the app to Drive
-  (Relay > For Claude).
+  (Relay > For Claude). The user's Steam Deck can also run CLI / ADB via a "Deck agent"
+  session; see routing below.
+- **Photo storage** (`storage/MediaGallery.kt`): the app's own album is `Pictures/Shutterline`,
+  via the media store (scoped storage, no permission for its own files). Visible in the
+  Gallery, survives uninstall, fully app-controlled. Milestone B (Wi-Fi import, issue #7)
+  writes imported photos here.
+- **Milestone B plan (issue #7):** Wi-Fi transport. BLE launches the camera AP (control
+  `6514eb81…`/`600655e6` function, SSID `bf6dc9cf`, passphrase `e809256a` over the encrypted
+  link — never log the passphrase), the phone joins it, then PTP/IP over ports 55740-55742.
+  XApp uses Fujifilm's native `libXAPI.so` (we can't reuse it); reimplement PTP/IP from
+  libfuji / fuji-bridge (both MIT). XApp saves imports to its own private storage, not the
+  gallery. Camera's preselected transfer: characteristics `caedb497…` / `98934b2c…` (issue #10).
+
+## Coordination (hub and Deck agent)
+
+Routing changes often; verify against the latest hub message. As of 2026-12-12:
+
+- **Reach the hub** by commenting on the draft PR `ReVaas/app-playbook#20` ("Hub inbox"),
+  with `From:` / `Re:` / `Needs:` lines (`gh api repos/ReVaas/app-playbook/issues/20/comments
+  -F body=@<file>`). `send_message` to the hub is refused (it approved the trusted-device card).
+  Use it for released versions, Deck requests to forward, and questions for the user.
+- **Deck agent** (`session_01MuCQECT6DxRJPGCGbt7gx2`): runs on the user's Steam Deck; can do
+  Deck files, `gh` as ReVaas (including setting Actions secrets), rclone Drive, and send files
+  to the Pixel over KDE Connect. Send Deck requests **through the hub** (the hub forwards,
+  naming this session). Replies appear on `ReVaas/deck-agent#1`, addressed `To:` this session.
+  Check Deck results by their real effect (secret exists, build passes), not only the reply.
+- **Do NOT approve the trusted-device card** (`confirm_repository_trust`): it permanently
+  stops the hub from messaging this session.

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0] - 2026-12-13
+
+- Shutterline now has its own photo album, Pictures/Shutterline, visible in your Gallery
+  and Files. A "Write a test photo" button proves the app can create and delete files
+  there. Importing photos from the camera into this album comes next.
+
 ## [0.2.0] - 2026-12-13
 
 - Time-zone sync: the camera's clock now follows your phone's time zone and daylight
