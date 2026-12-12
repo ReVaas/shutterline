@@ -32,13 +32,13 @@ secure profile for now.
 
 | Camera notifies | We write | Format | Status |
 |---|---|---|---|
-| `f9150137` (any value) | `e872b11f…` / `b9bfd37f…` | 7 bytes: u16 year LE, month, day, hour, minute, second (local time) | doc |
-| `ad06c7b7` = `01 00` | `3b46ec2b…` / `0f36ec14…` | 23 bytes: int32 lat x1e7, int32 lon x1e7, int32 altitude m, 4 zero bytes, 7-byte time (UTC) | doc |
+| `f9150137` (any value) | `e872b11f…` / `b9bfd37f…` | 7 bytes: u16 year LE, month, day, hour, minute, second (local time) | tested |
+| `ad06c7b7` = `01 00` | `3b46ec2b…` / `0f36ec14…` | 23 bytes: int32 lat x1e7, int32 lon x1e7, int32 altitude m, 4 zero bytes, 7-byte time (UTC) | tested |
 
 ## Shutter
 
 Service `6514eb81…`, characteristic `7fcf49c6…`. Each action is two writes: `01 00`, then
-`02 00` (press), `03 00` (half press / focus) or `00 00` (release). *(doc)*
+`02 00` (press), `03 00` (half press / focus) or `00 00` (release). *(press tested; half press doc)*
 
 ## What we have seen on the X-T50 (firmware 1.32)
 
@@ -53,10 +53,17 @@ Service `6514eb81…`, characteristic `7fcf49c6…`. Each action is two writes: 
 - Device Information model string reads `FF240001`, firmware `01.32`. *(tested)*
 - The camera hangs up (status 19) when it sleeps or is switched off; scanning finds it again
   when it wakes. *(tested)*
+- Clock: writing local time to `b9bfd37f` gives correct dates and times on photos (camera's
+  Time difference on Home). *(tested, 0.1.5 self-test)*
+- Location: writing a fix to `0f36ec14` puts latitude and longitude in the next photo.
+  *(tested, 0.1.5 self-test)*
+- `c52edbce` (UTC time and time zone) is in the time service `e872b11f`; it, `b9bfd37f` and
+  `0f36ec14` are write-only. *(tested)*
+- After the camera powers down, the link drops with status 257; reconnects work. *(tested)*
 
 ## Open questions
 
 - **Time zone**: FujiKit lists `c52edbce-1fe2-4ecc-9483-907e6592be9e` as "UTC time and time zone
-  (12 bytes)"; layout not yet documented.
+  (12 bytes)"; write-only on the X-T50, layout not yet documented (issue #5).
 - **Preselected transfer** (images marked on the camera for transfer): not documented publicly.
 - Whether the X-T50 needs every optional subscription above.
