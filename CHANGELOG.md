@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0] - 2026-12-13
+
+- Time-zone sync: the camera's clock now follows your phone's time zone and daylight
+  saving, not just the local time. Set the camera's Time Difference to Home to use it.
+
 ## [0.1.6] - 2026-12-09
 
 - Releases now follow the shared ReVaas process. Nothing changes in the app itself.

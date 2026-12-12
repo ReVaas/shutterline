@@ -44,6 +44,28 @@ class FujiPacketsTest {
         assertFalse(FujiPackets.isLocationRequest(bytes(0, 0)))
     }
 
+    @Test fun zoneCodes() {
+        assertEquals(900, FujiPackets.zoneCode(9 * 3600))            // UTC+9
+        assertEquals(550, FujiPackets.zoneCode(5 * 3600 + 30 * 60))  // UTC+5:30
+        assertEquals(-350, FujiPackets.zoneCode(-(3 * 3600 + 30 * 60))) // UTC-3:30
+        assertEquals(1275, FujiPackets.zoneCode(12 * 3600 + 45 * 60)) // UTC+12:45 (Chatham)
+        assertEquals(0, FujiPackets.zoneCode(0))
+        assertEquals(-500, FujiPackets.zoneCode(-5 * 3600))          // UTC-5
+    }
+
+    @Test fun utcTimeAndZoneLayout() {
+        val p = FujiPackets.utcTimeAndZone(LocalDateTime.of(2026, 12, 13, 1, 2, 3), 9 * 3600, false)
+        assertEquals(12, p.size)
+        assertArrayEquals(bytes(0xEA, 0x07, 12, 13, 1, 2, 3), p.copyOfRange(0, 7))
+        assertArrayEquals(bytes(900 and 0xFF, (900 shr 8) and 0xFF, 0, 0), p.copyOfRange(7, 11)) // 900 = 0x0384
+        assertEquals(0, p[11].toInt())
+    }
+
+    @Test fun utcTimeAndZoneDaylightFlag() {
+        val p = FujiPackets.utcTimeAndZone(LocalDateTime.of(2026, 7, 1, 0, 0, 0), -5 * 3600, true)
+        assertEquals(1, p[11].toInt())
+    }
+
     @Test fun locationIntervalIsU16() {
         assertArrayEquals(bytes(10, 0), FujiPackets.locationInterval())
     }
