@@ -33,6 +33,7 @@ secure profile for now.
 | Camera notifies | We write | Format | Status |
 |---|---|---|---|
 | `f9150137` (any value) | `e872b11f…` / `b9bfd37f…` | 7 bytes: u16 year LE, month, day, hour, minute, second (local time) | tested |
+| `f9150137` (any value) | `e872b11f…` / `c52edbce…` | 12 bytes: 7-byte **UTC** date/time, int32 LE zone code, 1-byte DST flag (below) | tested 0.2.0 |
 | `ad06c7b7` = `01 00` | `3b46ec2b…` / `0f36ec14…` | 23 bytes: int32 lat x1e7, int32 lon x1e7, int32 altitude m, 4 zero bytes, 7-byte time (UTC) | tested |
 
 ## Shutter
@@ -61,9 +62,23 @@ Service `6514eb81…`, characteristic `7fcf49c6…`. Each action is two writes: 
   `0f36ec14` are write-only. *(tested)*
 - After the camera powers down, the link drops with status 257; reconnects work. *(tested)*
 
+## Time-zone code (characteristic `c52edbce`, 12 bytes)
+
+Worked out for interoperability (our own description; no third-party code is included):
+
+- Bytes 0-6: UTC date and time, same 7-byte layout as the clock above.
+- Bytes 7-10: int32 little-endian **zone code** = the home zone's STANDARD offset (daylight
+  saving excluded) as `hours * 100` plus a quarter-hour part (`:15`→25, `:30`→50, `:45`→75,
+  taking the offset's sign). Examples: UTC+9:00 → 900, UTC+5:30 → 550, UTC-3:30 → -350,
+  UTC+12:45 → 1275.
+- Byte 11: 1 if the zone is currently in daylight saving, else 0. The camera adds the extra
+  hour itself.
+- The camera must have Time Difference set to **Home** for this to apply.
+
 ## Open questions
 
-- **Time zone**: FujiKit lists `c52edbce-1fe2-4ecc-9483-907e6592be9e` as "UTC time and time zone
-  (12 bytes)"; write-only on the X-T50, layout not yet documented (issue #5).
+- **Preselected transfer** (images marked on the camera for transfer): the camera's BLE table
+  has image-transfer-setting characteristics (`caedb497-…` and `98934b2c-…`) and a
+  file-transfer service. Their formats aren't worked out yet (issue #10, Milestone B).
 - **Preselected transfer** (images marked on the camera for transfer): not documented publicly.
 - Whether the X-T50 needs every optional subscription above.

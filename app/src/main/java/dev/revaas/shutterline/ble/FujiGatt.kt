@@ -56,7 +56,7 @@ object FujiGatt {
     val SVC_TIME = uuid("e872b11f-d526-4ae1-9bb4-89a99d48fa59")
     val CHR_DATE_TIME = uuid("b9bfd37f-ccad-4d36-a1ee-018e792b3edf")
 
-    /** UTC time and time zone, 12 bytes (named in FujiKit's notes; layout unknown). Service not documented. */
+    /** UTC time and time zone, 12 bytes, in the time service (see FujiPackets.utcTimeAndZone). */
     val CHR_UTC_TIME_ZONE = uuid("c52edbce-1fe2-4ecc-9483-907e6592be9e")
 
     /** Subscriptions the X-T50 (firmware 1.32) does not have; failures are expected. */

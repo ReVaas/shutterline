@@ -5,8 +5,8 @@ plugins {
 }
 
 // Version: versionCode = MAJOR * 10000 + MINOR * 100 + PATCH (app-playbook CONVENTIONS.md section 3).
-val appVersionName = "0.1.6"
-val appVersionCode = 106
+val appVersionName = "0.2.0"
+val appVersionCode = 200
 
 // Release signing comes from environment variables so the key never lives in the repository
 // (CONVENTIONS.md section 5). Without them, release builds come out unsigned.

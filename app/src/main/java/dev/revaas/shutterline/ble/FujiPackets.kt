@@ -47,6 +47,39 @@ object FujiPackets {
         }.array()
     }
 
+    /**
+     * 12 bytes: 7-byte **UTC** date/time (same layout as [dateTime]), then an int32 time-zone
+     * code, then a 1-byte daylight-saving flag. All little-endian.
+     *
+     * The code is the zone's STANDARD offset (daylight saving excluded) as hours*100 plus a
+     * quarter-hour part: :15 -> 25, :30 -> 50, :45 -> 75, carrying the offset's sign. For
+     * example UTC+9:00 -> 900, UTC+5:30 -> 550, UTC-3:30 -> -350. The camera applies the
+     * daylight-saving flag itself. The camera must be set to Home for this to take effect.
+     */
+    fun utcTimeAndZone(
+        utc: LocalDateTime,
+        standardOffsetSeconds: Int,
+        inDaylightSaving: Boolean,
+    ): ByteArray = le(12).apply {
+        putDateTime(utc)
+        putInt(zoneCode(standardOffsetSeconds))
+        put(if (inDaylightSaving) 1 else 0)
+    }.array()
+
+    /** Fujifilm's time-zone code from a standard UTC offset in seconds. */
+    fun zoneCode(standardOffsetSeconds: Int): Int {
+        val hours = standardOffsetSeconds / 3600
+        val minutes = kotlin.math.abs(standardOffsetSeconds % 3600) / 60
+        val sign = if (hours < 0) -1 else 1
+        val fraction = when (minutes) {
+            15 -> sign * 25
+            30 -> sign * 50
+            45 -> sign * 75
+            else -> 0
+        }
+        return hours * 100 + fraction
+    }
+
     /** u16 interval, little-endian. */
     fun locationInterval(seconds: Int = LOCATION_INTERVAL_SECONDS): ByteArray =
         le(2).putShort(seconds.toShort()).array()

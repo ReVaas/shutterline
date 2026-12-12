@@ -205,9 +205,23 @@ class CameraSession(
     }
 
     private suspend fun syncClock(client: GattClient) {
-        // Local wall-clock time; time-zone sync is not documented yet (see docs/PROTOCOL.md).
         val now = LocalDateTime.now()
         client.write(FujiGatt.SVC_TIME, FujiGatt.CHR_DATE_TIME, FujiPackets.dateTime(now))
+        // Also send UTC time and the home time zone, if the camera has that characteristic.
+        // The camera needs its Time Difference set to Home for this to take effect.
+        if (client.hasCharacteristic(FujiGatt.SVC_TIME, FujiGatt.CHR_UTC_TIME_ZONE)) {
+            val instant = java.time.Instant.now()
+            val zone = java.time.ZoneId.systemDefault().rules
+            val utc = LocalDateTime.ofInstant(instant, ZoneOffset.UTC)
+            client.write(
+                FujiGatt.SVC_TIME, FujiGatt.CHR_UTC_TIME_ZONE,
+                FujiPackets.utcTimeAndZone(
+                    utc,
+                    zone.getStandardOffset(instant).totalSeconds,
+                    zone.isDaylightSavings(instant),
+                ),
+            )
+        }
         _state.update { if (it is SessionState.Ready) it.copy(lastClockSync = now) else it }
     }
 
