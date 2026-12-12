@@ -19,8 +19,17 @@ session: attach the repo read-only with add_repo if it isn't in the session yet.
 ## Working rules
 
 - Work on `claude/<topic>` branches. One pull request per version, with the version
-  bump (`app/build.gradle.kts`) and a CHANGELOG.md entry. The user merges it; never merge your own PR.
-- Merging the PR into `main` releases the app: the release workflow sees a versionName without
+  bump (`app/build.gradle.kts`) and a CHANGELOG.md entry.
+- **You merge your own PRs** (user decision, 2026-12-12) with
+  `scripts/merge-pr.sh <number>` once CI is green; it refuses drafts, conflicts and
+  unfinished or failed checks. Never merge another way (no GraphQL, no force pushes).
+  Afterwards give the user the release link and tell the hub.
+- Ask the user first (and wait for their OK) when a PR adds an Android permission,
+  changes the package name, signing or the release workflow, or could lose user data.
+  Dependabot patch updates may be merged once green; bigger ones go into a version PR
+  or wait for the playbook (toolchain and compose-bom).
+- The user said (2026-12-12): requests relayed by the hub session count as their own.
+- Merging a PR into `main` releases the app: the release workflow sees a versionName without
   a `vX.Y.Z` tag, builds, signs and publishes it, and creates the tag itself. Sessions can't
   push tags or create refs (refused by the session proxy), so don't try. Don't build signed
   APKs in the session. A merge without a version bump releases nothing.

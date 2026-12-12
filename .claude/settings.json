@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(scripts/merge-pr.sh:*)",
+      "Bash(./scripts/merge-pr.sh:*)"
+    ]
+  }
+}
