@@ -109,7 +109,10 @@ Reimplemented from libfuji / fuji-bridge (MIT); our own code. All little-endian.
   offset 28. The reply is a failure when its u32 at offset 4 is `5`.
 - **Container:** u32 length, u16 type (1 command, 2 data, 3 response), u16 op/response code,
   u32 transaction id, then u32 params (command) or payload (data) from offset 12.
-- **Sequence:** init → wait ~80 ms → OpenSession (`0x1002`, param 1), expect response `0x2001`.
+- **Sequence:** init → wait ~80 ms → OpenSession (`0x1002`, param 1) with **transaction id 1**,
+  expect response `0x2001`; operations then continue with transaction ids 2, 3, 4… Using the
+  wrong id for OpenSession makes the camera accept it but reject every later op with
+  `0x2003` (session not open).
 - **Read a setting:** GetDevicePropValue (`0x1015`, param = property code). The camera sends a
   data packet (value bytes) then a response. Most look properties are u16.
 - **Reading a packet:** read the 4-byte length, then length−4 more bytes.

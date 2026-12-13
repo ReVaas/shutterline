@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.5] - 2026-12-14
+
+- Fix reading camera settings over Wi-Fi: use the correct PTP transaction numbering so the
+  camera accepts the session (it was returning "session not open" for every setting). The
+  settings dump now also records the diagnostics in the file itself.
+
 ## [0.8.4] - 2026-12-14
 
 - Reading camera settings now puts the camera into remote-shooting mode, where the settings
