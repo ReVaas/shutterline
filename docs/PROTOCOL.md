@@ -140,7 +140,10 @@ then per entry a u32 record length (covers the whole record), u16 code, u16 type
 byte, then — for 16-bit types `3`/`4` — a u32 current value, a reserved byte, a u16 item count
 and that many u16 allowed values; for the 32-bit type `6`, two u32 words, a reserved byte, a u16
 item count and that many u32 allowed values. Skip unknown types by the record length. This gives
-the supported-code list, current values and allowed-value enumerations in one call.
+the supported-code list, current values and allowed-value enumerations in one call. **Caveat: the
+X-T50 (firmware 1.32) does not answer `0x902B` — it hangs and then drops the connection — so on
+this body read current values from the `D212` event list instead. A short socket read timeout
+keeps a stall from breaking the whole session.**
 
 **Bulk current values:** GetDevicePropValue(`D212`) returns a u16 count then that many
 `{u16 code, u32 value}` records — the live value of many properties at once.

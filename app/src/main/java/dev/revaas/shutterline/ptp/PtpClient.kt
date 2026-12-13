@@ -45,6 +45,9 @@ class PtpClient(
         val s = socketFactory.createSocket()
         s.connect(InetSocketAddress(host, port), connectTimeoutMs)
         s.tcpNoDelay = true
+        // Fail a stalled read in a few seconds instead of blocking until the camera drops the
+        // whole connection (which would then break every later request with "broken pipe").
+        s.soTimeout = 12_000
         socket = s
         input = DataInputStream(s.getInputStream())
         output = s.getOutputStream()
@@ -106,7 +109,11 @@ class PtpClient(
     suspend fun getEvents(): Map<Int, Int> =
         PtpPackets.parseEvents(readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(dpcEvents)))
 
-    /** Fujifilm's property descriptors (op 0x902B): supported codes, current values and allowed values. */
+    /**
+     * Fujifilm's property descriptors (op 0x902B): supported codes, current values and allowed
+     * values. NOTE: the X-T50 does not answer this and drops the connection — use [getEvents]
+     * for current values instead. Kept for other bodies / future use.
+     */
     suspend fun getPropDescriptors(): List<PtpPackets.Descriptor> =
         PtpPackets.parseDescriptors(readDataOp(PtpPackets.OP_FUJI_PROP_DESCRIPTORS, IntArray(0)))
 

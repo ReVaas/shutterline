@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.8] - 2026-12-13
+
+- Fix the settings read dropping the camera connection: the X-T50 hangs on Fujifilm's
+  descriptor operation (0x902B), so read current values from the bulk event list instead, and
+  add a read timeout so a stalled request fails quickly rather than breaking the whole session.
+
 ## [0.8.7] - 2026-12-13
 
 - Register with the camera as a remote (the step Fujifilm's own app does) after connecting

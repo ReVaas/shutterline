@@ -239,13 +239,20 @@ class CameraController(private val app: Context) {
                 ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
                 ptp.open()
                 _dumpStatus.value = "Reading settings…"
-                val descriptors = runCatching { ptp.getPropDescriptors() }.getOrDefault(emptyList())
+                // Read the bulk event list first (the camera's current values for many properties
+                // at once); it is the reliable source. We deliberately do NOT call 0x902B here —
+                // the X-T50 hangs on it and drops the connection.
                 val events = runCatching { ptp.getEvents() }.getOrDefault(emptyMap())
                 val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
                 val report = buildString {
                     appendLine("Shutterline ${BuildConfig.VERSION_NAME} camera settings dump")
                     appendLine("firmware ${(session.value?.state?.value as? SessionState.Ready)?.info?.firmware}")
                     reading.firstError?.let { appendLine("first read error: $it") }
+                    appendLine()
+
+                    appendLine("== Event values (prop 0xD212): ${events.size} entries ==")
+                    appendLine("format: code = value (hex)")
+                    for ((code, value) in events) appendLine("0x%04X = %d (0x%08X)".format(code, value, value))
                     appendLine()
 
                     appendLine("== Our schema settings (GetDevicePropValue per code) ==")
@@ -260,19 +267,6 @@ class CameraController(private val app: Context) {
                         }
                         appendLine("${setting.id} [$code] ${setting.label}: ${entry.hex} -> $meaning")
                     }
-                    appendLine()
-
-                    appendLine("== Property descriptors (op 0x902B): ${descriptors.size} entries ==")
-                    appendLine("format: code type current allowed[count]{values}")
-                    for (d in descriptors) {
-                        val allowed = if (d.allowed.size <= 24) d.allowed.joinToString(",") else d.allowed.take(24).joinToString(",") + ",…"
-                        appendLine("0x%04X t%d cur=%s n=%d {%s}".format(d.code, d.type, d.current?.toString() ?: "-", d.allowed.size, allowed))
-                    }
-                    appendLine()
-
-                    appendLine("== Event values (prop 0xD212): ${events.size} entries ==")
-                    appendLine("format: code = value")
-                    for ((code, value) in events) appendLine("0x%04X = %d (0x%08X)".format(code, value, value))
                 }
                 val file = dev.revaas.shutterline.report.ForClaude.writeReport(
                     app, dev.revaas.shutterline.report.ForClaude.reportName("test", "settings"), report,
