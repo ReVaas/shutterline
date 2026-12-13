@@ -192,10 +192,11 @@ class CameraController(private val app: Context) {
             var ptp: dev.revaas.shutterline.ptp.PtpClient? = null
             try {
                 _liveRead.value = LiveRead.Connecting
-                val creds = s.launchWifi()
+                val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
                 val network = joiner.join(creds.ssid, creds.passphrase)
                 ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
                 ptp.open()
+                ConnectionLog.add("camera device info: ${ptp.getDeviceInfo().size} bytes")
                 _liveRead.value = LiveRead.Reading
                 val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
                 ConnectionLog.add("read ${reading.decoded.size} settings from the camera (${reading.raw.size} not yet mapped)")
@@ -233,10 +234,11 @@ class CameraController(private val app: Context) {
             var ptp: dev.revaas.shutterline.ptp.PtpClient? = null
             try {
                 _dumpStatus.value = "Connecting over Wi-Fi…"
-                val creds = s.launchWifi()
+                val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
                 val network = joiner.join(creds.ssid, creds.passphrase)
                 ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
                 ptp.open()
+                ConnectionLog.add("camera device info: ${ptp.getDeviceInfo().size} bytes")
                 _dumpStatus.value = "Reading settings…"
                 val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
                 val report = buildString {

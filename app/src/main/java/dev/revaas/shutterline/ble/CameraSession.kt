@@ -353,7 +353,10 @@ class CameraSession(
      * The passphrase is never logged. The access-point-state characteristic is already
      * subscribed as part of the handshake, so we just wait for it to report "up".
      */
-    suspend fun launchWifi(timeoutMs: Long = 30_000): WifiCredentials {
+    suspend fun launchWifi(
+        functionCode: Int = FujiPackets.FUNCTION_IN_CAMERA_VIEWING,
+        timeoutMs: Long = 30_000,
+    ): WifiCredentials {
         val client = gatt ?: throw GattException("not connected")
 
         // The Wi-Fi may already be on (e.g. a previous action left it up). In that case the
@@ -365,7 +368,7 @@ class CameraSession(
             ConnectionLog.add("asking the camera to start Wi-Fi")
             client.write(
                 FujiGatt.SVC_CONTROL, FujiGatt.CHR_FUNCTION_LAUNCH,
-                FujiPackets.functionLaunch(FujiPackets.FUNCTION_IN_CAMERA_VIEWING),
+                FujiPackets.functionLaunch(functionCode),
             )
             // Wait for it to come up, watching both notifications and the readable state.
             val cameUp = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
