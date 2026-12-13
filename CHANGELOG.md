@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.1] - 2026-12-13
+
+- Tidied the screen: removed the self-test buttons and the "write a test photo" button for
+  features that are already working. The detailed-log switch moved into the connection log.
+
 ## [0.6.0] - 2026-12-13
 
 - AI assist can now include a photo: attach a picture, and Claude or Gemini analyses it

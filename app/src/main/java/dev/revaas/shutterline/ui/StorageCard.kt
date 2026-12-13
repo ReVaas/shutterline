@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.revaas.shutterline.storage.MediaGallery
 import dev.revaas.shutterline.storage.StorageFormat
-import dev.revaas.shutterline.storage.TestImage
 import kotlinx.coroutines.launch
 
 /**
@@ -62,42 +61,23 @@ fun StorageCard() {
             )
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+            if (entries.isNotEmpty()) {
+                OutlinedButton(
                     enabled = !busy,
                     onClick = {
                         scope.launch {
                             busy = true
                             message = null
-                            runCatching {
-                                gallery.writeImage(TestImage.fileName(), TestImage.MIME) { TestImage.write(it) }
-                            }.onSuccess {
-                                message = "Wrote a test photo. Check your Gallery for the Shutterline album."
-                                refresh()
-                            }.onFailure { message = "Write failed: ${it.message}" }
+                            runCatching { gallery.deleteAll() }
+                                .onSuccess { n ->
+                                    message = "Deleted $n file${if (n == 1) "" else "s"}."
+                                    refresh()
+                                }
+                                .onFailure { message = "Delete failed: ${it.message}" }
                             busy = false
                         }
                     },
-                ) { Text("Write a test photo") }
-
-                if (entries.isNotEmpty()) {
-                    OutlinedButton(
-                        enabled = !busy,
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                message = null
-                                runCatching { gallery.deleteAll() }
-                                    .onSuccess { n ->
-                                        message = "Deleted $n file${if (n == 1) "" else "s"}."
-                                        refresh()
-                                    }
-                                    .onFailure { message = "Delete failed: ${it.message}" }
-                                busy = false
-                            }
-                        },
-                    ) { Text("Delete all") }
-                }
+                ) { Text("Delete all") }
             }
 
             entries.take(5).forEach { e ->
