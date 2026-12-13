@@ -179,7 +179,11 @@ private fun AiAssistDialog(base: Profile?, onCreate: (Profile) -> Unit, onDismis
     var goal by remember { mutableStateOf("") }
     var reply by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("AI profile") }
+    var photo by remember { mutableStateOf<android.net.Uri?>(null) }
     val parsed = remember(reply) { ProfileAi.parse(reply) }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) photo = uri }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -201,16 +205,37 @@ private fun AiAssistDialog(base: Profile?, onCreate: (Profile) -> Unit, onDismis
             ) {
                 Text("1. Describe the look you want.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(goal, { goal = it }, label = { Text("e.g. flash photos at dusk, low light") }, modifier = Modifier.fillMaxWidth())
+
+                Text("2. Optionally attach a photo for the AI to analyse.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        pickPhoto.launch(
+                            androidx.activity.result.PickVisualMediaRequest(
+                                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                            ),
+                        )
+                    }) { Text(if (photo == null) "Choose a photo" else "Change photo") }
+                    if (photo != null) TextButton(onClick = { photo = null }) { Text("Remove") }
+                }
+                if (photo != null) Text("Photo attached.", style = MaterialTheme.typography.bodySmall)
+
                 Button(onClick = {
-                    val prompt = ProfileAi.prompt(goal, base)
-                    context.startActivity(
-                        Intent.createChooser(
-                            Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, prompt) },
-                            "Send to Claude or Gemini",
-                        ),
-                    )
-                }) { Text("2. Send the prompt to Claude/Gemini") }
-                Text("3. Paste the AI's answer here.", style = MaterialTheme.typography.bodySmall)
+                    val prompt = ProfileAi.prompt(goal, base, withPhoto = photo != null)
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        putExtra(Intent.EXTRA_TEXT, prompt)
+                        val uri = photo
+                        if (uri != null) {
+                            type = "image/*"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            clipData = android.content.ClipData.newUri(context.contentResolver, "photo", uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        } else {
+                            type = "text/plain"
+                        }
+                    }
+                    context.startActivity(Intent.createChooser(send, "Send to Claude or Gemini"))
+                }) { Text("3. Send to Claude/Gemini") }
+                Text("4. Paste the AI's answer here.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(reply, { reply = it }, label = { Text("Paste the JSON answer") }, modifier = Modifier.fillMaxWidth())
                 if (reply.isNotBlank()) {
                     Text(
