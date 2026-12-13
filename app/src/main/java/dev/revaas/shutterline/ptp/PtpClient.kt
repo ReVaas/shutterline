@@ -31,7 +31,16 @@ class PtpClient(
     private var output: OutputStream? = null
     private var tid = 1
 
-    /** Connects, runs the init handshake and opens a session. Throws [PtpException] on failure. */
+    // Fujifilm device-property codes used for the remote-registration handshake.
+    private val dpcEvents = 0xD212          // EventList: current values of many props at once
+    private val dpcCameraState = 0xDF00     // CameraState (0 = waiting for the user to accept)
+    private val dpcClientState = 0xDF01     // ClientState: set to 5 to register as a remote
+    private val dpcRemoteVersion = 0xDF24
+    private val dpcRemoteObjVersion = 0xDF25
+    private val fujiRemoteMode = 5
+    private val fujiRemoteVersion = 0x2000C
+
+    /** Connects, runs the init handshake, opens a session and registers as a remote. */
     suspend fun open(connectTimeoutMs: Int = 8_000) = withContext(Dispatchers.IO) {
         val s = socketFactory.createSocket()
         s.connect(InetSocketAddress(host, port), connectTimeoutMs)
@@ -54,11 +63,68 @@ class PtpClient(
         }
         tid = 2
         ConnectionLog.add("camera PTP: session open")
+
+        registerAsRemote()
+    }
+
+    /**
+     * Fujifilm cameras only expose their full set of settings once the client registers as a
+     * remote: wait for the camera to grant access, then set ClientState (0xDF01) to remote mode.
+     * Done best-effort — a failure here still leaves the always-available basics readable.
+     */
+    private suspend fun registerAsRemote() {
+        val deadline = System.currentTimeMillis() + 8_000
+        var granted = false
+        while (System.currentTimeMillis() < deadline) {
+            val state = runCatching { PtpPackets.parseEvents(readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(dpcEvents)))[dpcCameraState] }.getOrNull()
+            if (state != null && state != 0) { granted = true; break }
+            ConnectionLog.add("camera PTP: waiting for the camera to accept the connection")
+            delay(500)
+        }
+        if (!granted) ConnectionLog.add("camera PTP: proceeding without an explicit accept")
+        runCatching { readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(dpcRemoteObjVersion)) }
+        runCatching { readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(dpcRemoteVersion)) }
+        val registered = runCatching { setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiRemoteMode)) }
+        if (registered.isSuccess) {
+            runCatching { setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion)) }
+            delay(200)
+            ConnectionLog.add("camera PTP: registered as remote")
+        } else {
+            ConnectionLog.add("camera PTP: could not register as remote: ${registered.exceptionOrNull()?.message}")
+        }
     }
 
     /** Reads a device property's raw value bytes. */
-    suspend fun getPropValue(propCode: Int): ByteArray = withContext(Dispatchers.IO) {
-        write(PtpPackets.command(PtpPackets.OP_GET_PROP_VALUE, nextTid(), intArrayOf(propCode)))
+    suspend fun getPropValue(propCode: Int): ByteArray =
+        readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(propCode))
+
+    /** Reads a property as a little-endian unsigned integer, or null if it could not be read. */
+    suspend fun getPropUInt(propCode: Int): Int? =
+        runCatching { PtpPackets.readUInt(getPropValue(propCode)) }.getOrNull()
+
+    /** The camera's current values for many properties at once (property 0xD212). */
+    suspend fun getEvents(): Map<Int, Int> =
+        PtpPackets.parseEvents(readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(dpcEvents)))
+
+    /** Fujifilm's property descriptors (op 0x902B): supported codes, current values and allowed values. */
+    suspend fun getPropDescriptors(): List<PtpPackets.Descriptor> =
+        PtpPackets.parseDescriptors(readDataOp(PtpPackets.OP_FUJI_PROP_DESCRIPTORS, IntArray(0)))
+
+    /** Sets a device property. The value bytes form the data phase; command and data share one tid. */
+    suspend fun setPropValue(propCode: Int, value: ByteArray): Unit = withContext(Dispatchers.IO) {
+        val t = nextTid()
+        write(PtpPackets.command(PtpPackets.OP_SET_PROP_VALUE, t, intArrayOf(propCode)))
+        write(PtpPackets.data(PtpPackets.OP_SET_PROP_VALUE, t, value))
+        var pkt = readPacket()
+        if (PtpPackets.type(pkt) == PtpPackets.TYPE_DATA) pkt = readPacket()
+        if (PtpPackets.code(pkt) != PtpPackets.RC_OK) {
+            throw PtpException("SetDevicePropValue 0x%04x failed (0x%04x)".format(propCode, PtpPackets.code(pkt)))
+        }
+    }
+
+    /** Runs an operation that returns a data phase and the raw payload bytes (empty if none). */
+    private suspend fun readDataOp(opCode: Int, params: IntArray): ByteArray = withContext(Dispatchers.IO) {
+        write(PtpPackets.command(opCode, nextTid(), params))
         var payload = ByteArray(0)
         var pkt = readPacket()
         if (PtpPackets.type(pkt) == PtpPackets.TYPE_DATA) {
@@ -66,23 +132,7 @@ class PtpClient(
             pkt = readPacket() // the response that follows the data
         }
         if (PtpPackets.code(pkt) != PtpPackets.RC_OK) {
-            throw PtpException("GetDevicePropValue 0x%04x failed (0x%04x)".format(propCode, PtpPackets.code(pkt)))
-        }
-        payload
-    }
-
-    /** Reads a property as a little-endian unsigned integer, or null if it could not be read. */
-    suspend fun getPropUInt(propCode: Int): Int? =
-        runCatching { PtpPackets.readUInt(getPropValue(propCode)) }.getOrNull()
-
-    /** Reads the raw GetDeviceInfo payload (used to confirm the link). */
-    suspend fun getDeviceInfo(): ByteArray = withContext(Dispatchers.IO) {
-        write(PtpPackets.command(PtpPackets.OP_GET_DEVICE_INFO, nextTid()))
-        var payload = ByteArray(0)
-        var pkt = readPacket()
-        if (PtpPackets.type(pkt) == PtpPackets.TYPE_DATA) {
-            payload = PtpPackets.payload(pkt)
-            pkt = readPacket()
+            throw PtpException("operation 0x%04x failed (0x%04x)".format(opCode, PtpPackets.code(pkt)))
         }
         payload
     }

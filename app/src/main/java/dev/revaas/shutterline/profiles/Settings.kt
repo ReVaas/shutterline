@@ -102,7 +102,8 @@ object CameraSettings {
     )
 
     val iso = EnumSetting(
-        "iso", "ISO", "Exposure", 0x500F,
+        // Fujifilm exposes live ISO under its own code 0xD02A (ExposureIndex), not the standard 0x500F.
+        "iso", "ISO", "Exposure", 0xD02A,
         (listOf(Option(-1, "Auto")) + listOf(125, 160, 200, 250, 320, 400, 500, 640, 800, 1000,
             1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800).map { Option(it, "$it") }),
     )

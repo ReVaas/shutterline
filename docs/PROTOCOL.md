@@ -121,7 +121,37 @@ Reimplemented from libfuji / fuji-bridge (MIT); our own code. All little-endian.
 write shooting settings over PTP; code **3 (InCameraViewing)** is the image-import/gallery mode
 and does NOT expose the shooting device-properties (every GetDevicePropValue returns an error).
 
-Direct-mapping properties (camera value equals our schema code): film simulation `D001`,
-white balance `5005`, dynamic range `D007`. Tone/detail ranges (`D320`, `D321`, `D008`,
-`5015`, `D01C`, `D032`) use scaled codes and need per-setting value maps (to be worked out).
-Writing settings (SetDevicePropValue `0x1016`) and image transfer use the same framing.
+**Register as a remote (required to see most settings).** After OpenSession the camera only
+exposes a handful of always-available properties (film simulation `D001`, white balance `5005`,
+exposure compensation `5010`); everything else returns an empty data phase until the client
+registers as a remote, the same step XApp performs:
+
+1. Poll GetDevicePropValue(`D212`, the EventList) and read CameraState `DF00` from it; `0`
+   means "waiting for the user to accept" (on our BLE-launched link the camera usually grants
+   access immediately, so this passes without a prompt).
+2. Read `DF25` (RemoteGetObjectVersion) and `DF24` (RemoteVersion) — best effort.
+3. **SetDevicePropValue(`DF01`, u16 `5`)** — ClientState → remote mode. This is the switch that
+   makes the full property set readable.
+4. Optionally SetDevicePropValue(`DF24`, u32 `0x0002000C`).
+
+**`GetDeviceInfo` (`0x1001`) is not used over Wi-Fi** — it returns an empty payload. Fujifilm's
+real "device info" is vendor operation **`0x902B` (GetPropertyDescriptors)**: a u32 entry count,
+then per entry a u32 record length (covers the whole record), u16 code, u16 type, a reserved
+byte, then — for 16-bit types `3`/`4` — a u32 current value, a reserved byte, a u16 item count
+and that many u16 allowed values; for the 32-bit type `6`, two u32 words, a reserved byte, a u16
+item count and that many u32 allowed values. Skip unknown types by the record length. This gives
+the supported-code list, current values and allowed-value enumerations in one call.
+
+**Bulk current values:** GetDevicePropValue(`D212`) returns a u16 count then that many
+`{u16 code, u32 value}` records — the live value of many properties at once.
+
+**Property codes (libfuji / gphoto2, both checked):** film simulation `D001`, white balance
+`5005`, exposure compensation `5010`, **ISO `D02A`** (ExposureIndex, *not* the standard `500F`),
+highlight tone `D320`, shadow tone `D321`, colour/saturation `D008`, noise reduction `D01C`,
+grain `D023`, colour chrome FX blue `D030`, dynamic range `D007`, clarity `D032`, WB shift
+`D00B`/`D00C`. Sharpness and plain colour-chrome have no documented Wi-Fi code — enumerate them
+from the `0x902B` list on the actual body. Value→meaning maps for the tone/detail ranges are
+still being worked out from captures (set a known value on the camera, read it back).
+
+Writing settings (SetDevicePropValue `0x1016`: command with param = code, then a data packet
+carrying the value bytes, both sharing one transaction id) and image transfer use the same framing.
