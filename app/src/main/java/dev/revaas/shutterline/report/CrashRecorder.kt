@@ -39,7 +39,7 @@ object CrashRecorder {
         if (!crash.exists()) return "Nothing to send."
         val report = ForClaude.writeReport(
             context,
-            "shutterline-crash-${System.currentTimeMillis()}.txt",
+            ForClaude.reportName("crash", "startup"),
             crash.readText(),
         )
         val status = ForClaude.send(context, report)

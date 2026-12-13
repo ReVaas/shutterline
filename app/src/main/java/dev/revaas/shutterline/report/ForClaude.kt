@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 /**
  * Sends a report file to Relay's "Save to For Claude" screen, which uploads it to Drive so it
@@ -19,6 +21,12 @@ object ForClaude {
 
     /** The cache folder report files are written to (must match file_paths.xml). */
     fun dir(context: Context): File = File(context.cacheDir, "reports").apply { mkdirs() }
+
+    private val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+
+    /** A report file name in the shared ReVaas form: shutterline-<kind>-<id>-<time>.txt. */
+    fun reportName(kind: String, id: String): String =
+        "shutterline-$kind-$id-${LocalDateTime.now().format(stamp)}.txt"
 
     /** Writes [text] to a named report file in the cache and returns it. */
     fun writeReport(context: Context, name: String, text: String): File =
