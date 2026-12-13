@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.1] - 2026-12-13
+
+- The camera Wi-Fi test now explains why it failed, in the connection log and on screen
+  (for example if Location is off or the connection prompt wasn't approved).
+
 ## [0.5.0] - 2026-12-13
 
 - New: setting profiles. Save as many camera looks as you like, edit every setting, and get

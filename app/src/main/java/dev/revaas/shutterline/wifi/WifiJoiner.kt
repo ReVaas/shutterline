@@ -37,8 +37,18 @@ class WifiJoiner(context: Context) {
     @Volatile var network: Network? = null
         private set
 
-    /** Joins the camera Wi-Fi and binds this app to it. Throws on timeout or rejection. */
-    suspend fun join(ssid: String, passphrase: String, timeoutMs: Int = 30_000): Network {
+    /** True if the phone's location is on (some Android versions need it to join a Wi-Fi by name). */
+    fun locationEnabled(): Boolean {
+        val lm = appContext.getSystemService(android.location.LocationManager::class.java) ?: return false
+        return runCatching { lm.isLocationEnabled }.getOrDefault(false)
+    }
+
+    /** Joins the camera Wi-Fi and binds this app to it. Throws with a clear reason on failure. */
+    suspend fun join(ssid: String, passphrase: String, timeoutMs: Int = 40_000): Network {
+        if (!locationEnabled()) {
+            ConnectionLog.add("Wi-Fi join needs the phone's Location switched on")
+            throw IllegalStateException("Turn on Location (phone Quick Settings) so Android can join the camera's Wi-Fi")
+        }
         val specifier = WifiNetworkSpecifier.Builder()
             .setSsid(ssid)
             .setWpa2Passphrase(passphrase)
@@ -60,12 +70,26 @@ class WifiJoiner(context: Context) {
                 }
 
                 override fun onUnavailable() {
-                    ConnectionLog.add("could not join the camera Wi-Fi")
-                    if (cont.isActive) cont.resumeWithException(IllegalStateException("Could not join the camera Wi-Fi (declined or out of range)"))
+                    ConnectionLog.add("Android did not join the camera Wi-Fi (prompt declined, or timed out)")
+                    if (cont.isActive) {
+                        cont.resumeWithException(
+                            IllegalStateException("Android did not join the camera Wi-Fi. Approve the \"connect to device\" prompt and stay near the camera."),
+                        )
+                    }
+                }
+
+                override fun onLost(net: Network) {
+                    ConnectionLog.add("left the camera Wi-Fi")
                 }
             }
             callback = cb
-            cm.requestNetwork(request, cb, timeoutMs)
+            ConnectionLog.add("asking Android to join the camera Wi-Fi (approve the prompt if it appears)")
+            try {
+                cm.requestNetwork(request, cb, timeoutMs)
+            } catch (e: Exception) {
+                ConnectionLog.add("Wi-Fi join request refused: ${e.message}")
+                if (cont.isActive) cont.resumeWithException(e)
+            }
             cont.invokeOnCancellation { release() }
         }
     }
@@ -73,12 +97,14 @@ class WifiJoiner(context: Context) {
     /** Opens a TCP connection to the camera's command port, to prove the link works. */
     suspend fun canReachCamera(timeoutMs: Int = 8_000): Boolean = withContext(Dispatchers.IO) {
         val net = network ?: return@withContext false
-        runCatching {
+        val ok = runCatching {
             net.socketFactory.createSocket().use { s: Socket ->
                 s.connect(InetSocketAddress(CAMERA_HOST, COMMAND_PORT), timeoutMs)
                 true
             }
-        }.getOrDefault(false)
+        }.getOrElse { ConnectionLog.add("camera not reachable yet: ${it.message}"); false }
+        if (ok) ConnectionLog.add("camera reachable at $CAMERA_HOST:$COMMAND_PORT")
+        ok
     }
 
     /** Leaves the camera Wi-Fi and restores normal networking. */

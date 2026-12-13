@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.Intent
+import dev.revaas.shutterline.ConnectionLog
 import dev.revaas.shutterline.ble.CameraScanner
 import dev.revaas.shutterline.ble.FoundCamera
 import dev.revaas.shutterline.ble.CameraSession
@@ -141,24 +142,34 @@ class CameraController(private val app: Context) {
     private val _wifiTest = MutableStateFlow<WifiTest>(WifiTest.Idle)
     val wifiTest: StateFlow<WifiTest> = _wifiTest
 
-    fun testCameraWifi() = scope.launch {
-        val s = session.value
-        if (s == null || s.state.value !is SessionState.Ready) {
-            _wifiTest.value = WifiTest.Failed("Connect the camera over Bluetooth first")
-            return@launch
-        }
-        val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
-        try {
-            _wifiTest.value = WifiTest.LaunchingAp
-            val creds = s.launchWifi()
-            _wifiTest.value = WifiTest.Joining
-            joiner.join(creds.ssid, creds.passphrase)
-            _wifiTest.value = WifiTest.CheckingReach
-            _wifiTest.value = if (joiner.canReachCamera()) WifiTest.Reachable else WifiTest.JoinedNoReach
-        } catch (e: Exception) {
-            _wifiTest.value = WifiTest.Failed(e.message ?: e.javaClass.simpleName)
-        } finally {
-            joiner.release()
+    private val wifiTestRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun testCameraWifi() {
+        if (!wifiTestRunning.compareAndSet(false, true)) return // ignore double taps
+        scope.launch {
+            val s = session.value
+            if (s == null || s.state.value !is SessionState.Ready) {
+                _wifiTest.value = WifiTest.Failed("Connect the camera over Bluetooth first")
+                wifiTestRunning.set(false)
+                return@launch
+            }
+            val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
+            try {
+                _wifiTest.value = WifiTest.LaunchingAp
+                val creds = s.launchWifi()
+                _wifiTest.value = WifiTest.Joining
+                joiner.join(creds.ssid, creds.passphrase)
+                _wifiTest.value = WifiTest.CheckingReach
+                val reachable = joiner.canReachCamera()
+                _wifiTest.value = if (reachable) WifiTest.Reachable else WifiTest.JoinedNoReach
+                ConnectionLog.add(if (reachable) "Wi-Fi test: success" else "Wi-Fi test: joined but camera not reachable")
+            } catch (e: Exception) {
+                ConnectionLog.add("Wi-Fi test failed: ${e.message}")
+                _wifiTest.value = WifiTest.Failed(e.message ?: e.javaClass.simpleName)
+            } finally {
+                joiner.release()
+                wifiTestRunning.set(false)
+            }
         }
     }
 
