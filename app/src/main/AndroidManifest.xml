@@ -18,6 +18,9 @@
          binds only its own traffic to that network and keeps mobile data for everything else. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Required by ConnectivityManager.requestNetwork to join the camera's Wi-Fi.
+         Normal (install-time) permission; no runtime prompt. -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
     <!-- Keep the camera connection alive with a visible notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
