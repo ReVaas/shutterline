@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.2] - 2026-12-14
+
+- Fix joining the camera's Wi-Fi: add the CHANGE_NETWORK_STATE permission that Android
+  requires to connect to a specific network. (0.4.0-0.8.1 could start the camera's Wi-Fi
+  but not join it.) Install-time permission; no prompt.
+
 ## [0.8.1] - 2026-12-13
 
 - Testing-tab reports now follow the shared ReVaas naming (shutterline-test-… and
