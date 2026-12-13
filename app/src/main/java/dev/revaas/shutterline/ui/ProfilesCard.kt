@@ -72,7 +72,7 @@ fun ProfilesCard(controller: dev.revaas.shutterline.CameraController) {
                 is dev.revaas.shutterline.LiveRead.Reading -> Text("Reading settings…", style = MaterialTheme.typography.bodySmall)
                 is dev.revaas.shutterline.LiveRead.Failed -> Text("Couldn't read: ${lr.reason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 is dev.revaas.shutterline.LiveRead.Done -> {
-                    Text("Read ${lr.decoded.size} settings from the camera." + if (lr.raw.isNotEmpty()) " (${lr.raw.size} not mapped yet.)" else "", style = MaterialTheme.typography.bodySmall)
+                    Text("Read ${lr.decoded.size} settings from the camera." + if (lr.notMapped > 0) " (${lr.notMapped} more reported but not mapped yet.)" else "", style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
                             scope.launch { store.add(Profile.new("From camera").copy(values = CameraSettings.defaults() + lr.decoded)) }
