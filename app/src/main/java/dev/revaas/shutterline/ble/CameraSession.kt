@@ -355,18 +355,35 @@ class CameraSession(
      */
     suspend fun launchWifi(timeoutMs: Long = 30_000): WifiCredentials {
         val client = gatt ?: throw GattException("not connected")
-        ConnectionLog.add("asking the camera to start Wi-Fi")
-        client.write(
-            FujiGatt.SVC_CONTROL, FujiGatt.CHR_FUNCTION_LAUNCH,
-            FujiPackets.functionLaunch(FujiPackets.FUNCTION_IN_CAMERA_VIEWING),
-        )
-        val up = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-            client.notifications.first {
-                it.characteristic == FujiGatt.CHR_AP_STATE && FujiPackets.isApUp(it.value)
+
+        // The Wi-Fi may already be on (e.g. a previous action left it up). In that case the
+        // camera sends no fresh "up" notification, so check the state first and only ask it to
+        // start when it isn't up yet.
+        if (apAlreadyUp(client)) {
+            ConnectionLog.add("camera Wi-Fi is already on")
+        } else {
+            ConnectionLog.add("asking the camera to start Wi-Fi")
+            client.write(
+                FujiGatt.SVC_CONTROL, FujiGatt.CHR_FUNCTION_LAUNCH,
+                FujiPackets.functionLaunch(FujiPackets.FUNCTION_IN_CAMERA_VIEWING),
+            )
+            // Wait for it to come up, watching both notifications and the readable state.
+            val cameUp = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                while (true) {
+                    if (apAlreadyUp(client)) break
+                    val note = kotlinx.coroutines.withTimeoutOrNull(1_500) {
+                        client.notifications.first {
+                            it.characteristic == FujiGatt.CHR_AP_STATE && FujiPackets.isApUp(it.value)
+                        }
+                    }
+                    if (note != null) break
+                }
+                true
             }
-        } ?: throw GattException("the camera did not start its Wi-Fi in time")
-        check(up.characteristic == FujiGatt.CHR_AP_STATE)
-        ConnectionLog.add("camera Wi-Fi is up")
+            if (cameUp != true) throw GattException("the camera did not start its Wi-Fi in time")
+            ConnectionLog.add("camera Wi-Fi is up")
+        }
+
         // SSID and passphrase are regenerated per session, so read them now.
         val ssid = client.read(FujiGatt.SVC_SETTINGS, FujiGatt.CHR_WIFI_SSID).toCString()
         val passphrase = client.read(FujiGatt.SVC_SETTINGS, FujiGatt.CHR_WIFI_PASSPHRASE).toCString()
@@ -376,6 +393,11 @@ class CameraSession(
         ConnectionLog.add("got Wi-Fi name and password from the camera")
         return WifiCredentials(ssid, passphrase)
     }
+
+    /** Reads the access-point state characteristic and returns true if the Wi-Fi is up. */
+    private suspend fun apAlreadyUp(client: GattClient): Boolean =
+        runCatching { FujiPackets.isApUp(client.read(FujiGatt.SVC_STATE, FujiGatt.CHR_AP_STATE)) }
+            .getOrDefault(false)
 
     private fun ByteArray.toCString(): String =
         toString(Charsets.UTF_8).substringBefore('\u0000').trim()

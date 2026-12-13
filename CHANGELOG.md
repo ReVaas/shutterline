@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.3] - 2026-12-14
+
+- Fix reading settings / Wi-Fi tools when the camera's Wi-Fi is already on: Shutterline now
+  notices it's up instead of waiting for it to start and timing out. Joining the camera's
+  Wi-Fi now works (0.8.2 added the needed permission).
+
 ## [0.8.2] - 2026-12-14
 
 - Fix joining the camera's Wi-Fi: add the CHANGE_NETWORK_STATE permission that Android
