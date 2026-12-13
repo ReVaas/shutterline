@@ -136,6 +136,32 @@ class CameraController(private val app: Context) {
         settings.saveCamera(null)
     }
 
+    // ---- Wi-Fi hand-off test ----------------------------------------------------
+
+    private val _wifiTest = MutableStateFlow<WifiTest>(WifiTest.Idle)
+    val wifiTest: StateFlow<WifiTest> = _wifiTest
+
+    fun testCameraWifi() = scope.launch {
+        val s = session.value
+        if (s == null || s.state.value !is SessionState.Ready) {
+            _wifiTest.value = WifiTest.Failed("Connect the camera over Bluetooth first")
+            return@launch
+        }
+        val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
+        try {
+            _wifiTest.value = WifiTest.LaunchingAp
+            val creds = s.launchWifi()
+            _wifiTest.value = WifiTest.Joining
+            joiner.join(creds.ssid, creds.passphrase)
+            _wifiTest.value = WifiTest.CheckingReach
+            _wifiTest.value = if (joiner.canReachCamera()) WifiTest.Reachable else WifiTest.JoinedNoReach
+        } catch (e: Exception) {
+            _wifiTest.value = WifiTest.Failed(e.message ?: e.javaClass.simpleName)
+        } finally {
+            joiner.release()
+        }
+    }
+
     fun takePhoto() = scope.launch { runCatching { session.value?.takePhoto() } }
     fun halfPress(down: Boolean) = scope.launch {
         runCatching {
@@ -146,4 +172,14 @@ class CameraController(private val app: Context) {
     fun locationTest() = scope.launch { runCatching { session.value?.locationTest() }.onFailure { ConnectionLog.add("location test failed: ${it.message}") } }
     fun inspectTimeData() = scope.launch { runCatching { session.value?.inspectTimeData() }.onFailure { ConnectionLog.add("time data failed: ${it.message}") } }
     fun syncClockNow() = scope.launch { runCatching { session.value?.syncClockNow() } }
+}
+
+sealed interface WifiTest {
+    data object Idle : WifiTest
+    data object LaunchingAp : WifiTest
+    data object Joining : WifiTest
+    data object CheckingReach : WifiTest
+    data object Reachable : WifiTest
+    data object JoinedNoReach : WifiTest
+    data class Failed(val reason: String) : WifiTest
 }

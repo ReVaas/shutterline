@@ -92,3 +92,18 @@ class UpdaterVersionTest {
         assertTrue(u.compareVersions("v0.1.0", "v0.1.1") < 0)
     }
 }
+
+class WifiHandoffTest {
+    private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
+    @Test fun functionLaunchIsU16LE() {
+        assertArrayEquals(bytes(3, 0), FujiPackets.functionLaunch(3))
+        assertArrayEquals(bytes(4, 0), FujiPackets.functionLaunch(4))
+    }
+    @Test fun apUpDetection() {
+        assertFalse(FujiPackets.isApUp(bytes(0x00, 0x80))) // NotLaunched
+        assertTrue(FujiPackets.isApUp(bytes(0x01, 0x80)))  // Launched
+        assertFalse(FujiPackets.isApUp(bytes(0x02, 0x80))) // Launching
+        assertTrue(FujiPackets.isApUp(bytes(0x03, 0x80)))  // LaunchedForReservedImageTransfer
+        assertFalse(FujiPackets.isApUp(bytes(0x00)))
+    }
+}
