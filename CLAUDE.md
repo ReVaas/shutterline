@@ -88,16 +88,19 @@ session: attach the repo read-only with add_repo if it isn't in the session yet.
 
 ## Coordination (hub and Deck agent)
 
-Routing changes often; verify against the latest hub message. As of 2026-12-12:
+Routing changes often; verify against the latest hub message. As of 2026-12-13:
 
 - **Reach the hub** by commenting on the draft PR `ReVaas/app-playbook#20` ("Hub inbox"),
   with `From:` / `Re:` / `Needs:` lines (`gh api repos/ReVaas/app-playbook/issues/20/comments
   -F body=@<file>`). `send_message` to the hub is refused (it approved the trusted-device card).
+  The hub reads PR #20 on an hourly scheduled check (around :44), so replies are not instant.
   Use it for released versions, Deck requests to forward, and questions for the user.
 - **Deck agent** (`session_01MuCQECT6DxRJPGCGbt7gx2`): runs on the user's Steam Deck; can do
   Deck files, `gh` as ReVaas (including setting Actions secrets), rclone Drive, and send files
-  to the Pixel over KDE Connect. Send Deck requests **through the hub** (the hub forwards,
-  naming this session). Replies appear on `ReVaas/deck-agent#1`, addressed `To:` this session.
+  to the Pixel over KDE Connect. Send Deck requests **through the hub**: a PR #20 comment with
+  `Needs: Hub to forward to the Deck agent`, saying exactly what to do and whether the user
+  approved it. The hub forwards it naming this session; the Deck agent then replies directly
+  with send_message (fallback: a comment on `ReVaas/deck-agent#1` addressed `To:` this session).
   Check Deck results by their real effect (secret exists, build passes), not only the reply.
 - **Do NOT approve the trusted-device card** (`confirm_repository_trust`): it permanently
   stops the hub from messaging this session.
