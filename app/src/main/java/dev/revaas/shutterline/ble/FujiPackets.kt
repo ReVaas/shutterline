@@ -128,3 +128,6 @@ object FujiPackets {
     fun isLocationRequest(value: ByteArray): Boolean =
         value.size >= 2 && value[0] == 0x01.toByte() && value[1] == 0x00.toByte()
 }
+
+/** Convenience alias: Wi-Fi remote-shooting function code (for reading/writing settings). */
+val FujiPacketsRemoteShooting = FujiPackets.FUNCTION_REMOTE_SHOOTING

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.4] - 2026-12-14
+
+- Reading camera settings now puts the camera into remote-shooting mode, where the settings
+  are actually available (it was using image-viewing mode, where every setting read failed).
+  The connection log now shows the exact error if a read still fails.
+
 ## [0.8.3] - 2026-12-14
 
 - Fix reading settings / Wi-Fi tools when the camera's Wi-Fi is already on: Shutterline now

@@ -114,6 +114,10 @@ Reimplemented from libfuji / fuji-bridge (MIT); our own code. All little-endian.
   data packet (value bytes) then a response. Most look properties are u16.
 - **Reading a packet:** read the 4-byte length, then length−4 more bytes.
 
+**Function mode matters:** launch Wi-Fi with function code **4 (RemoteShooting)** to read or
+write shooting settings over PTP; code **3 (InCameraViewing)** is the image-import/gallery mode
+and does NOT expose the shooting device-properties (every GetDevicePropValue returns an error).
+
 Direct-mapping properties (camera value equals our schema code): film simulation `D001`,
 white balance `5005`, dynamic range `D007`. Tone/detail ranges (`D320`, `D321`, `D008`,
 `5015`, `D01C`, `D032`) use scaled codes and need per-setting value maps (to be worked out).

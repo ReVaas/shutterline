@@ -1,5 +1,6 @@
 package dev.revaas.shutterline.ptp
 
+import dev.revaas.shutterline.ConnectionLog
 import dev.revaas.shutterline.profiles.CameraSettings
 import dev.revaas.shutterline.profiles.EnumSetting
 import dev.revaas.shutterline.profiles.RangeSetting
@@ -33,10 +34,19 @@ object LiveSettings {
     suspend fun read(client: PtpClient): Reading {
         val decoded = linkedMapOf<String, Int>()
         val raw = linkedMapOf<String, Int>()
+        var firstError: String? = null
         for (setting in CameraSettings.all) {
-            val value = client.getPropUInt(setting.ptpCode) ?: continue
+            val value = try {
+                PtpPackets.readUInt(client.getPropValue(setting.ptpCode))
+            } catch (e: Exception) {
+                if (firstError == null) firstError = "%s 0x%04X: %s".format(setting.id, setting.ptpCode, e.message)
+                continue
+            }
             val mapped = decode(setting, value)
             if (mapped != null) decoded[setting.id] = mapped else raw[setting.id] = value
+        }
+        if (decoded.isEmpty() && raw.isEmpty() && firstError != null) {
+            ConnectionLog.add("no settings read; first error: $firstError")
         }
         return Reading(decoded, raw)
     }
