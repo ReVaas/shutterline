@@ -47,10 +47,12 @@ class PtpClient(
         ConnectionLog.add("camera PTP: init accepted")
 
         delay(80) // the camera needs a moment before it listens for OpenSession
-        val resp = sendCommandExpectResponse(PtpPackets.OP_OPEN_SESSION, intArrayOf(1))
+        // OpenSession must use transaction id 1; operations then continue 2, 3, 4…
+        val resp = sendCommandExpectResponse(PtpPackets.OP_OPEN_SESSION, 1, intArrayOf(1))
         if (PtpPackets.code(resp) != PtpPackets.RC_OK) {
             throw PtpException("OpenSession failed (0x%04x)".format(PtpPackets.code(resp)))
         }
+        tid = 2
         ConnectionLog.add("camera PTP: session open")
     }
 
@@ -85,10 +87,11 @@ class PtpClient(
         payload
     }
 
-    private fun nextTid(): Int = ++tid
+    /** Post-increment transaction id: returns the current value, then advances. */
+    private fun nextTid(): Int = tid.also { tid++ }
 
-    private suspend fun sendCommandExpectResponse(code: Int, params: IntArray): ByteArray {
-        write(PtpPackets.command(code, nextTid(), params))
+    private suspend fun sendCommandExpectResponse(code: Int, transactionId: Int, params: IntArray): ByteArray {
+        write(PtpPackets.command(code, transactionId, params))
         var pkt = readPacket()
         // Skip a data phase if the camera sends one before the response.
         if (PtpPackets.type(pkt) == PtpPackets.TYPE_DATA) pkt = readPacket()

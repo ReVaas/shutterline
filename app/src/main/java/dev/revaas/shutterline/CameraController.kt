@@ -238,12 +238,15 @@ class CameraController(private val app: Context) {
                 val network = joiner.join(creds.ssid, creds.passphrase)
                 ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
                 ptp.open()
-                ConnectionLog.add("camera device info: ${ptp.getDeviceInfo().size} bytes")
+                val deviceInfoBytes = ptp.getDeviceInfo().size
+                ConnectionLog.add("camera device info: $deviceInfoBytes bytes")
                 _dumpStatus.value = "Reading settings…"
                 val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
                 val report = buildString {
                     appendLine("Shutterline ${BuildConfig.VERSION_NAME} camera settings dump")
                     appendLine("firmware ${(session.value?.state?.value as? SessionState.Ready)?.info?.firmware}")
+                    appendLine("PTP device info: $deviceInfoBytes bytes")
+                    reading.firstError?.let { appendLine("first read error: $it") }
                     appendLine()
                     for (setting in dev.revaas.shutterline.profiles.CameraSettings.all) {
                         val code = "0x%04X".format(setting.ptpCode)

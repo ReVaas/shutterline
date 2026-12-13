@@ -22,6 +22,8 @@ object LiveSettings {
         val decoded: Map<String, Int>,
         /** Setting id -> raw camera value, for settings not yet mapped. */
         val raw: Map<String, Int>,
+        /** The first read error, if nothing read, for diagnostics. */
+        val firstError: String? = null,
     )
 
     /** Decides whether a raw PTP value fits a setting directly. */
@@ -48,6 +50,6 @@ object LiveSettings {
         if (decoded.isEmpty() && raw.isEmpty() && firstError != null) {
             ConnectionLog.add("no settings read; first error: $firstError")
         }
-        return Reading(decoded, raw)
+        return Reading(decoded, raw, firstError)
     }
 }
