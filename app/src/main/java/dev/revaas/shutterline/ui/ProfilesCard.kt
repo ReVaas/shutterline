@@ -1,0 +1,226 @@
+package dev.revaas.shutterline.ui
+
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import dev.revaas.shutterline.profiles.CameraSettings
+import dev.revaas.shutterline.profiles.EnumSetting
+import dev.revaas.shutterline.profiles.Profile
+import dev.revaas.shutterline.profiles.ProfileAi
+import dev.revaas.shutterline.profiles.ProfileStore
+import dev.revaas.shutterline.profiles.RangeSetting
+import kotlinx.coroutines.launch
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun ProfilesCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember { ProfileStore(context) }
+    val profiles by store.profiles.collectAsState()
+
+    var editing by remember { mutableStateOf<Profile?>(null) }
+    var aiBase by remember { mutableStateOf<Profile?>(null) }
+    var showAi by remember { mutableStateOf(false) }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Setting profiles", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Save as many camera looks as you like, and let Claude or Gemini help pick the settings. " +
+                    "Applying a profile to the camera comes with Wi-Fi control.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            if (profiles.isEmpty()) {
+                Text("No profiles yet.", style = MaterialTheme.typography.bodyMedium)
+            }
+            profiles.forEach { p ->
+                HorizontalDivider()
+                Text(p.name, style = MaterialTheme.typography.bodyLarge)
+                Text(p.summary(), style = MaterialTheme.typography.bodySmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editing = p }) { Text("Edit") }
+                    TextButton(onClick = { aiBase = p; showAi = true }) { Text("Ask AI") }
+                    TextButton(onClick = { scope.launch { store.duplicate(p.id) } }) { Text("Duplicate") }
+                    TextButton(onClick = { scope.launch { store.delete(p.id) } }) { Text("Delete") }
+                }
+            }
+
+            HorizontalDivider()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { editing = Profile.new("New profile") }) { Text("New profile") }
+                OutlinedButton(onClick = { aiBase = null; showAi = true }) { Text("AI assist") }
+            }
+        }
+    }
+
+    editing?.let { profile ->
+        ProfileEditorDialog(
+            initial = profile,
+            onSave = { saved ->
+                scope.launch {
+                    if (profiles.any { it.id == saved.id }) store.update(saved) else store.add(saved)
+                }
+                editing = null
+            },
+            onDismiss = { editing = null },
+        )
+    }
+
+    if (showAi) {
+        AiAssistDialog(
+            base = aiBase,
+            onCreate = { profile -> scope.launch { store.add(profile) }; showAi = false },
+            onDismiss = { showAi = false },
+        )
+    }
+}
+
+@Composable
+private fun ProfileEditorDialog(initial: Profile, onSave: (Profile) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(initial.name) }
+    var note by remember { mutableStateOf(initial.note) }
+    var values by remember { mutableStateOf(initial.values.ifEmpty { CameraSettings.defaults() }) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            Button(onClick = { onSave(initial.copy(name = name.ifBlank { "Profile" }, note = note, values = values)) }) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        title = { Text("Edit profile") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(note, { note = it }, label = { Text("Note") })
+                var group = ""
+                CameraSettings.all.forEach { setting ->
+                    if (setting.group != group) {
+                        group = setting.group
+                        Text(group, style = MaterialTheme.typography.labelLarge)
+                    }
+                    val current = values[setting.id] ?: 0
+                    when (setting) {
+                        is EnumSetting -> EnumRow(setting, current) { values = values + (setting.id to it) }
+                        is RangeSetting -> RangeRow(setting, current) { values = values + (setting.id to it) }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun EnumRow(setting: EnumSetting, value: Int, onChange: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        Text(setting.label, style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = { open = true }) { Text(setting.describe(value)) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            setting.options.forEach { opt ->
+                DropdownMenuItem(text = { Text(opt.label) }, onClick = { onChange(opt.code); open = false })
+            }
+        }
+    }
+}
+
+@Composable
+private fun RangeRow(setting: RangeSetting, value: Int, onChange: (Int) -> Unit) {
+    Column {
+        Text("${setting.label}: ${setting.describe(value)}", style = MaterialTheme.typography.bodySmall)
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.toInt()) },
+            valueRange = setting.min.toFloat()..setting.max.toFloat(),
+            steps = (setting.max - setting.min - 1).coerceAtLeast(0),
+        )
+    }
+}
+
+@Composable
+private fun AiAssistDialog(base: Profile?, onCreate: (Profile) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var goal by remember { mutableStateOf("") }
+    var reply by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("AI profile") }
+    val parsed = remember(reply) { ProfileAi.parse(reply) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            Button(
+                enabled = parsed.values.isNotEmpty(),
+                onClick = {
+                    val base2 = base ?: Profile.new(name)
+                    onCreate(base2.copy(id = java.util.UUID.randomUUID().toString(), name = name.ifBlank { "AI profile" }, values = CameraSettings.defaults() + parsed.values))
+                },
+            ) { Text("Save profile") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        title = { Text("Ask Claude or Gemini") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("1. Describe the look you want.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(goal, { goal = it }, label = { Text("e.g. flash photos at dusk, low light") }, modifier = Modifier.fillMaxWidth())
+                Button(onClick = {
+                    val prompt = ProfileAi.prompt(goal, base)
+                    context.startActivity(
+                        Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, prompt) },
+                            "Send to Claude or Gemini",
+                        ),
+                    )
+                }) { Text("2. Send the prompt to Claude/Gemini") }
+                Text("3. Paste the AI's answer here.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(reply, { reply = it }, label = { Text("Paste the JSON answer") }, modifier = Modifier.fillMaxWidth())
+                if (reply.isNotBlank()) {
+                    Text(
+                        if (parsed.values.isEmpty()) "No valid settings found yet."
+                        else "Found ${parsed.values.size} settings" + if (parsed.ignored.isEmpty()) "" else "; ignored: ${parsed.ignored.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    )
+                }
+                OutlinedTextField(name, { name = it }, label = { Text("Profile name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+    )
+}
