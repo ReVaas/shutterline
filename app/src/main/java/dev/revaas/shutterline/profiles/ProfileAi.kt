@@ -7,10 +7,15 @@ package dev.revaas.shutterline.profiles
  */
 object ProfileAi {
 
-    /** The prompt to copy into Claude or Gemini. */
-    fun prompt(goal: String, basedOn: Profile?): String = buildString {
+    /** The prompt to copy into Claude or Gemini. Set [withPhoto] when a photo is attached. */
+    fun prompt(goal: String, basedOn: Profile?, withPhoto: Boolean = false): String = buildString {
         appendLine("You are helping choose settings for a Fujifilm X-T50 camera.")
         appendLine("Goal: ${goal.ifBlank { "a good general-purpose look" }}")
+        if (withPhoto) {
+            appendLine()
+            appendLine("A photo is attached. Look at its exposure, colour, contrast and mood, then choose")
+            appendLine("camera settings that reach the goal (or improve the look if no goal is given).")
+        }
         appendLine()
         appendLine("Reply with ONLY a JSON object mapping setting id to a value from the allowed")
         appendLine("values below, then a short note per choice is welcome AFTER the JSON. Example:")
@@ -25,7 +30,7 @@ object ProfileAi {
         }
         if (basedOn != null) {
             appendLine()
-            appendLine("Current profile to adjust (same id -> value format):")
+            appendLine("Current settings to adjust (same id -> value format):")
             appendLine(toJson(basedOn.values))
         }
     }

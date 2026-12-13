@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0] - 2026-12-13
+
+- AI assist can now include a photo: attach a picture, and Claude or Gemini analyses it
+  alongside your goal and the chosen settings, then suggests a profile to match. (Reading
+  the camera's live settings into the prompt arrives with Wi-Fi camera control.)
+
 ## [0.5.1] - 2026-12-13
 
 - The camera Wi-Fi test now explains why it failed, in the connection log and on screen
