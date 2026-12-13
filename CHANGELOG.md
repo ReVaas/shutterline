@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - 2026-12-13
+
+- New: setting profiles. Save as many camera looks as you like, edit every setting, and get
+  help from Claude or Gemini — describe the look you want, send the prompt to the app, and
+  paste the answer back as a profile. Applying a profile to the camera arrives with Wi-Fi
+  camera control; for now profiles are created and saved on the phone.
+
 ## [0.4.0] - 2026-12-13
 
 - Shutterline can now turn on the camera's Wi-Fi over Bluetooth and join it, with a

@@ -82,6 +82,7 @@ fun ShutterlineApp(controller: CameraController) {
                 if (camera == null) PairScreen(controller) else CameraScreen(controller, camera!!.name)
                 LocationCard(controller)
                 StorageCard()
+                ProfilesCard()
                 LogCard()
                 UpdateCard()
             }
