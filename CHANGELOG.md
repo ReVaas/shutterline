@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.7] - 2026-12-13
+
+- Register with the camera as a remote (the step Fujifilm's own app does) after connecting
+  over Wi-Fi, so the camera exposes its full set of settings instead of just film simulation,
+  white balance and exposure compensation. ISO now uses the camera's own code.
+- The settings dump now also records the camera's full property descriptor list and live
+  event values, to finish mapping the remaining settings.
+
 ## [0.8.6] - 2026-12-13
 
 - The settings dump now records the exact bytes the camera returns for every setting, and no

@@ -25,6 +25,9 @@ object PtpPackets {
     const val OP_GET_PROP_VALUE = 0x1015
     const val OP_SET_PROP_VALUE = 0x1016
 
+    /** Fujifilm's own "get all property descriptors" operation (its real device info over Wi-Fi). */
+    const val OP_FUJI_PROP_DESCRIPTORS = 0x902B
+
     /** Response code meaning success. */
     const val RC_OK = 0x2001
 
@@ -91,5 +94,92 @@ object PtpPackets {
         payload.size >= 2 -> u16(payload, 0)
         payload.size >= 1 -> payload[0].toInt() and 0xFF
         else -> -1
+    }
+
+    /** Little-endian value bytes for a SetDevicePropValue data phase. */
+    fun valueBytes16(value: Int): ByteArray = byteArrayOf((value and 0xFF).toByte(), ((value shr 8) and 0xFF).toByte())
+    fun valueBytes32(value: Int): ByteArray = byteArrayOf(
+        (value and 0xFF).toByte(), ((value shr 8) and 0xFF).toByte(),
+        ((value shr 16) and 0xFF).toByte(), ((value shr 24) and 0xFF).toByte(),
+    )
+
+    /**
+     * Fujifilm's EventList (property 0xD212) payload: a u16 count then that many
+     * {u16 property code, u32 value} records. The camera's current values for many
+     * properties at once, including CameraState (0xDF00).
+     */
+    fun parseEvents(payload: ByteArray): LinkedHashMap<Int, Int> {
+        val map = LinkedHashMap<Int, Int>()
+        if (payload.size < 2) return map
+        val count = u16(payload, 0)
+        var off = 2
+        repeat(count) {
+            if (off + 6 > payload.size) return map
+            map[u16(payload, off)] = u32(payload, off + 2)
+            off += 6
+        }
+        return map
+    }
+
+    /** One property descriptor from the 0x902B list: its code, data-type tag, current value and allowed values. */
+    data class Descriptor(val code: Int, val type: Int, val current: Int?, val allowed: List<Int>)
+
+    /**
+     * Parses the 0x902B GetPropertyDescriptors payload: a u32 entry count then that many
+     * variable-length records. Each record is a u32 length (covering the whole record), a
+     * u16 code, a u16 type, a reserved byte, then — for 16-bit types (3, 4) — a u32 current
+     * value, a reserved byte, a u16 item count and that many u16 allowed values; for the
+     * 32-bit type (6) two u32 words, a reserved byte, a u16 item count and that many u32
+     * allowed values. Unknown types are skipped using the record length.
+     */
+    fun parseDescriptors(payload: ByteArray): List<Descriptor> {
+        if (payload.size < 4) return emptyList()
+        val count = u32(payload, 0)
+        val out = ArrayList<Descriptor>()
+        var off = 4
+        repeat(count) {
+            val start = off
+            if (off + 9 > payload.size) return out
+            val length = u32(payload, off)
+            val code = u16(payload, off + 4)
+            val type = u16(payload, off + 6)
+            off += 9 // length(4) + code(2) + type(2) + reserved(1)
+            var current: Int? = null
+            var items = 0
+            when (type) {
+                3, 4 -> {
+                    if (off + 7 > payload.size) return out
+                    current = u32(payload, off); off += 4
+                    off += 1 // reserved
+                    items = u16(payload, off); off += 2
+                }
+                6 -> {
+                    if (off + 11 > payload.size) return out
+                    current = u32(payload, off); off += 8 // current + a second u32 word
+                    off += 1 // reserved
+                    items = u16(payload, off); off += 2
+                }
+                else -> {
+                    out.add(Descriptor(code, type, null, emptyList()))
+                    if (length < 8 || start + length > payload.size) return out
+                    off = start + length
+                    return@repeat
+                }
+            }
+            val allowed = ArrayList<Int>(items)
+            for (i in 0 until items) {
+                if (type == 6) {
+                    if (off + 4 > payload.size) break
+                    allowed.add(u32(payload, off)); off += 4
+                } else {
+                    if (off + 2 > payload.size) break
+                    allowed.add(u16(payload, off)); off += 2
+                }
+            }
+            out.add(Descriptor(code, type, current, allowed))
+            if (length < 8 || start + length > payload.size) return out
+            off = start + length
+        }
+        return out
     }
 }

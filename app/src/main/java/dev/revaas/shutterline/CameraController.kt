@@ -196,7 +196,6 @@ class CameraController(private val app: Context) {
                 val network = joiner.join(creds.ssid, creds.passphrase)
                 ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
                 ptp.open()
-                ConnectionLog.add("camera device info: ${ptp.getDeviceInfo().size} bytes")
                 _liveRead.value = LiveRead.Reading
                 val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
                 val notMapped = reading.entries.count { it.available && it.decoded == null }
@@ -239,28 +238,41 @@ class CameraController(private val app: Context) {
                 val network = joiner.join(creds.ssid, creds.passphrase)
                 ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
                 ptp.open()
-                val deviceInfoBytes = ptp.getDeviceInfo().size
-                ConnectionLog.add("camera device info: $deviceInfoBytes bytes")
                 _dumpStatus.value = "Reading settings…"
+                val descriptors = runCatching { ptp.getPropDescriptors() }.getOrDefault(emptyList())
+                val events = runCatching { ptp.getEvents() }.getOrDefault(emptyMap())
                 val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
                 val report = buildString {
                     appendLine("Shutterline ${BuildConfig.VERSION_NAME} camera settings dump")
                     appendLine("firmware ${(session.value?.state?.value as? SessionState.Ready)?.info?.firmware}")
-                    appendLine("PTP device info: $deviceInfoBytes bytes")
                     reading.firstError?.let { appendLine("first read error: $it") }
                     appendLine()
+
+                    appendLine("== Our schema settings (GetDevicePropValue per code) ==")
                     appendLine("format: id [ptpCode] label: <raw bytes> -> meaning")
-                    appendLine()
                     for (entry in reading.entries) {
                         val setting = entry.setting
                         val code = "0x%04X".format(setting.ptpCode)
                         val meaning = when {
                             entry.decoded != null -> "${setting.describe(entry.decoded)} (value ${entry.decoded})"
                             entry.available -> "reported but not mapped to a known value"
-                            else -> "unavailable (camera returned no value in this mode)"
+                            else -> "unavailable (camera returned no value)"
                         }
                         appendLine("${setting.id} [$code] ${setting.label}: ${entry.hex} -> $meaning")
                     }
+                    appendLine()
+
+                    appendLine("== Property descriptors (op 0x902B): ${descriptors.size} entries ==")
+                    appendLine("format: code type current allowed[count]{values}")
+                    for (d in descriptors) {
+                        val allowed = if (d.allowed.size <= 24) d.allowed.joinToString(",") else d.allowed.take(24).joinToString(",") + ",…"
+                        appendLine("0x%04X t%d cur=%s n=%d {%s}".format(d.code, d.type, d.current?.toString() ?: "-", d.allowed.size, allowed))
+                    }
+                    appendLine()
+
+                    appendLine("== Event values (prop 0xD212): ${events.size} entries ==")
+                    appendLine("format: code = value")
+                    for ((code, value) in events) appendLine("0x%04X = %d (0x%08X)".format(code, value, value))
                 }
                 val file = dev.revaas.shutterline.report.ForClaude.writeReport(
                     app, dev.revaas.shutterline.report.ForClaude.reportName("test", "settings"), report,
