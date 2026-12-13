@@ -51,6 +51,15 @@ object FujiGatt {
     // Camera control.
     val SVC_CONTROL = uuid("6514eb81-4e8f-458d-aa2a-e691336cdfac")
     val CHR_SHUTTER = uuid("7fcf49c6-4ff0-4777-a03d-1a79166af7a8")
+    /** Function launch: u16 code (1 import, 3 in-camera viewing / Wi-Fi import, 4 remote). */
+    val CHR_FUNCTION_LAUNCH = uuid("600655e6-3637-42f1-8fb2-44efc5c63b13")
+
+    // Wi-Fi hand-off. The camera's access-point state notifies on the state service; the
+    // SSID and passphrase live in the camera-setting service and are read after the AP is up.
+    /** Access-point state (same characteristic as CHR_STATE_IND_1). */
+    val CHR_AP_STATE = CHR_STATE_IND_1
+    val CHR_WIFI_SSID = uuid("bf6dc9cf-3606-4ec9-a4c8-d77576e93ea4")
+    val CHR_WIFI_PASSPHRASE = uuid("e809256a-915c-4967-92e8-53b7d4cad213")
 
     // Date and time.
     val SVC_TIME = uuid("e872b11f-d526-4ae1-9bb4-89a99d48fa59")

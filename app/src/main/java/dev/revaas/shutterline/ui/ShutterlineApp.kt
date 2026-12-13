@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.revaas.shutterline.CameraController
 import dev.revaas.shutterline.Status
+import dev.revaas.shutterline.WifiTest
 import dev.revaas.shutterline.ble.FoundCamera
 import dev.revaas.shutterline.ble.FujiAdvert
 import dev.revaas.shutterline.ble.SessionState
@@ -212,6 +213,7 @@ private fun CameraScreen(controller: CameraController, name: String) {
     val ready = (status as? Status.Session)?.state is SessionState.Ready
     if (ready) {
         ShutterCard(controller)
+        WifiCard(controller)
         SelfTestCard(controller)
     }
 }
@@ -459,6 +461,33 @@ private fun SelfTestCard(controller: CameraController) {
                 androidx.compose.material3.Switch(checked = verbose, onCheckedChange = null)
                 Text("Detailed log (every step)", Modifier.padding(start = 12.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun WifiCard(controller: CameraController) {
+    val state by controller.wifiTest.collectAsState()
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Camera Wi-Fi (test)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Tells the camera to start its Wi-Fi over Bluetooth, joins it, and checks the phone " +
+                    "can reach the camera. The first time, Android asks you to allow joining the camera's Wi-Fi.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val line = when (val w = state) {
+                WifiTest.Idle -> null
+                WifiTest.LaunchingAp -> "Starting the camera's Wi-Fi…"
+                WifiTest.Joining -> "Joining the camera's Wi-Fi… (approve the prompt if it appears)"
+                WifiTest.CheckingReach -> "Checking the connection…"
+                WifiTest.Reachable -> "Success: the phone reached the camera over Wi-Fi. Photo import comes next."
+                WifiTest.JoinedNoReach -> "Joined the Wi-Fi but couldn't reach the camera. Try again, close to the camera."
+                is WifiTest.Failed -> "Problem: ${w.reason}"
+            }
+            line?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            val busy = state is WifiTest.LaunchingAp || state is WifiTest.Joining || state is WifiTest.CheckingReach
+            Button(enabled = !busy, onClick = { controller.testCameraWifi() }) { Text("Test camera Wi-Fi") }
         }
     }
 }

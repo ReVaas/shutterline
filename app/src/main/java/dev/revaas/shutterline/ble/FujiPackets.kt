@@ -84,6 +84,26 @@ object FujiPackets {
     fun locationInterval(seconds: Int = LOCATION_INTERVAL_SECONDS): ByteArray =
         le(2).putShort(seconds.toShort()).array()
 
+    // ---- Wi-Fi hand-off ----------------------------------------------------------
+
+    /** Function-launch codes written to the camera-control service. */
+    const val FUNCTION_IN_CAMERA_VIEWING = 3   // used for Wi-Fi image import, as XApp does
+    const val FUNCTION_REMOTE_SHOOTING = 4
+
+    /** u16 function-launch code, little-endian. */
+    fun functionLaunch(code: Int): ByteArray = le(2).putShort(code.toShort()).array()
+
+    /**
+     * True if an access-point-state value means the Wi-Fi is up. The u16 values are
+     * NotLaunched 0x8000, Launched 0x8001, Launching 0x8002, LaunchedForReservedImageTransfer
+     * 0x8003 (little-endian, so the high byte 0x80 is second).
+     */
+    fun isApUp(value: ByteArray): Boolean {
+        if (value.size < 2) return false
+        val v = (value[0].toInt() and 0xFF) or ((value[1].toInt() and 0xFF) shl 8)
+        return v == 0x8001 || v == 0x8003
+    }
+
     /**
      * Reply to the identification status: the same 4 bytes with byte 3 set to 0x20.
      * Always derived from a fresh read, never from a stored value.

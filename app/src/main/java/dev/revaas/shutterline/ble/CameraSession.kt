@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDateTime
@@ -342,6 +343,42 @@ class CameraSession(
     }
 
     private fun ByteArray.toHex() = joinToString(" ") { "%02x".format(it) }
+
+    // ---- Wi-Fi hand-off ---------------------------------------------------------
+
+    data class WifiCredentials(val ssid: String, val passphrase: String)
+
+    /**
+     * Asks the camera to launch its Wi-Fi access point and returns its credentials.
+     * The passphrase is never logged. The access-point-state characteristic is already
+     * subscribed as part of the handshake, so we just wait for it to report "up".
+     */
+    suspend fun launchWifi(timeoutMs: Long = 30_000): WifiCredentials {
+        val client = gatt ?: throw GattException("not connected")
+        ConnectionLog.add("asking the camera to start Wi-Fi")
+        client.write(
+            FujiGatt.SVC_CONTROL, FujiGatt.CHR_FUNCTION_LAUNCH,
+            FujiPackets.functionLaunch(FujiPackets.FUNCTION_IN_CAMERA_VIEWING),
+        )
+        val up = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            client.notifications.first {
+                it.characteristic == FujiGatt.CHR_AP_STATE && FujiPackets.isApUp(it.value)
+            }
+        } ?: throw GattException("the camera did not start its Wi-Fi in time")
+        check(up.characteristic == FujiGatt.CHR_AP_STATE)
+        ConnectionLog.add("camera Wi-Fi is up")
+        // SSID and passphrase are regenerated per session, so read them now.
+        val ssid = client.read(FujiGatt.SVC_SETTINGS, FujiGatt.CHR_WIFI_SSID).toCString()
+        val passphrase = client.read(FujiGatt.SVC_SETTINGS, FujiGatt.CHR_WIFI_PASSPHRASE).toCString()
+        if (ssid.isEmpty() || passphrase.isEmpty()) {
+            throw GattException("the camera did not report Wi-Fi credentials")
+        }
+        ConnectionLog.add("got Wi-Fi name and password from the camera")
+        return WifiCredentials(ssid, passphrase)
+    }
+
+    private fun ByteArray.toCString(): String =
+        toString(Charsets.UTF_8).substringBefore('\u0000').trim()
 
     fun close() {
         notificationJob?.cancel()

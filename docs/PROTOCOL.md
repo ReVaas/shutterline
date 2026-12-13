@@ -82,3 +82,20 @@ Worked out for interoperability (our own description; no third-party code is inc
   file-transfer service. Their formats aren't worked out yet (issue #10, Milestone B).
 - **Preselected transfer** (images marked on the camera for transfer): not documented publicly.
 - Whether the X-T50 needs every optional subscription above.
+
+## Wi-Fi hand-off (tested-ready, from XApp + fuji-bridge)
+
+To start image import over Wi-Fi:
+
+1. Write u16 **3** (InCameraViewing) to the function-launch characteristic `600655e6` in the
+   camera-control service `6514eb81`. (Codes: 1 ImportImage, 3 InCameraViewing, 4 RemoteShooting,
+   5 firmware. XApp uses 3 for Wi-Fi image import.)
+2. Wait for the access-point-state characteristic `a68e3f66` (camera-state service `4c0020fe`,
+   already subscribed) to notify a value meaning up: u16 **0x8001** Launched or **0x8003**
+   LaunchedForReservedImageTransfer (0x8000 NotLaunched, 0x8002 Launching).
+3. Read the SSID `bf6dc9cf` and passphrase `e809256a` from the camera-setting service
+   `4e941240`; both are UTF-8, NUL-terminated, and regenerated per session (read them after
+   the AP is up, never cache). **Never log the passphrase.**
+4. Join that Wi-Fi (WPA2) and reach the camera at `192.168.0.1`, PTP/IP ports **55740**
+   command, **55741** through, **55742** event.
+
