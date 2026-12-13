@@ -8,6 +8,7 @@ class ShutterlineApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        dev.revaas.shutterline.report.CrashRecorder.install(this, BuildConfig.VERSION_NAME)
         controller = CameraController(this)
     }
 }

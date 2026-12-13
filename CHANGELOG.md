@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0] - 2026-12-13
+
+- New Camera / Testing tabs. The experimental tools (camera Wi-Fi, diagnostics, connection
+  log) now live under Testing, keeping the Camera tab for everyday use.
+- Diagnostics: "Dump settings to For Claude" reads every camera setting and sends the report
+  to For Claude via Relay, so the remaining settings can be mapped.
+- If the app ever closes unexpectedly, it offers to send the crash to For Claude next time.
+
 ## [0.7.0] - 2026-12-13
 
 - Read the camera's current settings over Wi-Fi: in Profiles, "Read current settings from

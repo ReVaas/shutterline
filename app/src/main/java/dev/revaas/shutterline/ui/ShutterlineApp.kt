@@ -72,22 +72,81 @@ fun ShutterlineApp(controller: CameraController) {
     val context = LocalContext.current
     val scheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     MaterialTheme(colorScheme = scheme) {
+        var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+        var crashed by remember { mutableStateOf(dev.revaas.shutterline.report.CrashRecorder.pending(context)) }
         Scaffold { padding ->
-            Column(
-                modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text("Shutterline", style = MaterialTheme.typography.headlineMedium)
-                val camera by controller.settings.camera.collectAsState()
-                if (camera == null) PairScreen(controller) else CameraScreen(controller, camera!!.name)
-                LocationCard(controller)
-                StorageCard()
-                ProfilesCard(controller)
-                LogCard()
-                UpdateCard()
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                if (crashed) {
+                    Card(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Shutterline closed unexpectedly last time. Send the error to For Claude?", style = MaterialTheme.typography.bodyMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    val msg = runCatching { dev.revaas.shutterline.report.CrashRecorder.send(context) }.getOrElse { "Not sent: ${it.message}" }
+                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                    crashed = false
+                                }) { Text("Send to For Claude") }
+                                TextButton(onClick = { dev.revaas.shutterline.report.CrashRecorder.clear(context); crashed = false }) { Text("Dismiss") }
+                            }
+                        }
+                    }
+                }
+                androidx.compose.material3.TabRow(selectedTabIndex = tab) {
+                    androidx.compose.material3.Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Camera") })
+                    androidx.compose.material3.Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Testing") })
+                }
+                Column(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (tab == 0) {
+                        val camera by controller.settings.camera.collectAsState()
+                        if (camera == null) PairScreen(controller) else CameraScreen(controller, camera!!.name)
+                        LocationCard(controller)
+                        StorageCard()
+                        ProfilesCard(controller)
+                        UpdateCard()
+                    } else {
+                        TestingTab(controller)
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun TestingTab(controller: CameraController) {
+    val context = LocalContext.current
+    val status by controller.status.collectAsState()
+    val ready = (status as? Status.Session)?.state is SessionState.Ready
+    val dumpStatus by controller.dumpStatus.collectAsState()
+
+    Text("Experimental tools and diagnostics. Results can be sent to For Claude.", style = MaterialTheme.typography.bodySmall)
+
+    if (ready) {
+        WifiCard(controller)
+    } else {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Connect the camera over Bluetooth (Camera tab) to use the Wi-Fi tools.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
+            Text("Read every camera setting (including the ones not mapped yet) and send the report to For Claude. Helps map the remaining settings.", style = MaterialTheme.typography.bodySmall)
+            dumpStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = ready, onClick = { controller.dumpCameraSettings() }) { Text("Dump settings to For Claude") }
+                if (dumpStatus != null) TextButton(onClick = { controller.clearDumpStatus() }) { Text("Clear") }
+            }
+        }
+    }
+
+    LogCard()
 }
 
 @Composable
@@ -214,7 +273,6 @@ private fun CameraScreen(controller: CameraController, name: String) {
     val ready = (status as? Status.Session)?.state is SessionState.Ready
     if (ready) {
         ShutterCard(controller)
-        WifiCard(controller)
     }
 }
 
