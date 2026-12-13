@@ -173,6 +173,46 @@ class CameraController(private val app: Context) {
         }
     }
 
+    // ---- Read live settings over Wi-Fi ------------------------------------------
+
+    private val _liveRead = MutableStateFlow<LiveRead>(LiveRead.Idle)
+    val liveRead: StateFlow<LiveRead> = _liveRead
+    private val liveReadRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun readLiveSettings() {
+        if (!liveReadRunning.compareAndSet(false, true)) return
+        scope.launch {
+            val s = session.value
+            if (s == null || s.state.value !is SessionState.Ready) {
+                _liveRead.value = LiveRead.Failed("Connect the camera over Bluetooth first")
+                liveReadRunning.set(false)
+                return@launch
+            }
+            val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
+            var ptp: dev.revaas.shutterline.ptp.PtpClient? = null
+            try {
+                _liveRead.value = LiveRead.Connecting
+                val creds = s.launchWifi()
+                val network = joiner.join(creds.ssid, creds.passphrase)
+                ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
+                ptp.open()
+                _liveRead.value = LiveRead.Reading
+                val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
+                ConnectionLog.add("read ${reading.decoded.size} settings from the camera (${reading.raw.size} not yet mapped)")
+                _liveRead.value = LiveRead.Done(reading.decoded, reading.raw)
+            } catch (e: Exception) {
+                ConnectionLog.add("read live settings failed: ${e.message}")
+                _liveRead.value = LiveRead.Failed(e.message ?: e.javaClass.simpleName)
+            } finally {
+                runCatching { ptp?.close() }
+                joiner.release()
+                liveReadRunning.set(false)
+            }
+        }
+    }
+
+    fun clearLiveRead() { _liveRead.value = LiveRead.Idle }
+
     fun takePhoto() = scope.launch { runCatching { session.value?.takePhoto() } }
     fun halfPress(down: Boolean) = scope.launch {
         runCatching {
@@ -193,4 +233,12 @@ sealed interface WifiTest {
     data object Reachable : WifiTest
     data object JoinedNoReach : WifiTest
     data class Failed(val reason: String) : WifiTest
+}
+
+sealed interface LiveRead {
+    data object Idle : LiveRead
+    data object Connecting : LiveRead
+    data object Reading : LiveRead
+    data class Done(val decoded: Map<String, Int>, val raw: Map<String, Int>) : LiveRead
+    data class Failed(val reason: String) : LiveRead
 }
