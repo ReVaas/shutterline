@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0] - 2026-12-13
+
+- Shutterline can now turn on the camera's Wi-Fi over Bluetooth and join it, with a
+  "Test camera Wi-Fi" button to check the connection. Importing photos over this Wi-Fi
+  comes next. Adds the standard Wi-Fi permissions needed to join the camera's network.
+
 ## [0.3.0] - 2026-12-13
 
 - Shutterline now has its own photo album, Pictures/Shutterline, visible in your Gallery
