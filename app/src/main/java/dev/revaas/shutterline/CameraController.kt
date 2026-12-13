@@ -213,6 +213,65 @@ class CameraController(private val app: Context) {
 
     fun clearLiveRead() { _liveRead.value = LiveRead.Idle }
 
+    // ---- Diagnostics: dump raw camera settings to For Claude --------------------
+
+    private val _dumpStatus = MutableStateFlow<String?>(null)
+    val dumpStatus: StateFlow<String?> = _dumpStatus
+    private val dumpRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Reads every setting over Wi-Fi (decoded and raw) and sends a report to For Claude. */
+    fun dumpCameraSettings() {
+        if (!dumpRunning.compareAndSet(false, true)) return
+        scope.launch {
+            val s = session.value
+            if (s == null || s.state.value !is SessionState.Ready) {
+                _dumpStatus.value = "Connect the camera over Bluetooth first"
+                dumpRunning.set(false)
+                return@launch
+            }
+            val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
+            var ptp: dev.revaas.shutterline.ptp.PtpClient? = null
+            try {
+                _dumpStatus.value = "Connecting over Wi-Fi…"
+                val creds = s.launchWifi()
+                val network = joiner.join(creds.ssid, creds.passphrase)
+                ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
+                ptp.open()
+                _dumpStatus.value = "Reading settings…"
+                val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
+                val report = buildString {
+                    appendLine("Shutterline ${BuildConfig.VERSION_NAME} camera settings dump")
+                    appendLine("firmware ${(session.value?.state?.value as? SessionState.Ready)?.info?.firmware}")
+                    appendLine()
+                    for (setting in dev.revaas.shutterline.profiles.CameraSettings.all) {
+                        val code = "0x%04X".format(setting.ptpCode)
+                        val decoded = reading.decoded[setting.id]
+                        val raw = reading.raw[setting.id]
+                        val value = when {
+                            decoded != null -> "${setting.describe(decoded)} (decoded $decoded)"
+                            raw != null -> "raw 0x%04X (%d) — not mapped".format(raw, raw)
+                            else -> "not read"
+                        }
+                        appendLine("${setting.id} [$code] ${setting.label}: $value")
+                    }
+                }
+                val file = dev.revaas.shutterline.report.ForClaude.writeReport(
+                    app, "shutterline-settings-${System.currentTimeMillis()}.txt", report,
+                )
+                _dumpStatus.value = dev.revaas.shutterline.report.ForClaude.send(app, file)
+            } catch (e: Exception) {
+                ConnectionLog.add("settings dump failed: ${e.message}")
+                _dumpStatus.value = "Failed: ${e.message}"
+            } finally {
+                runCatching { ptp?.close() }
+                joiner.release()
+                dumpRunning.set(false)
+            }
+        }
+    }
+
+    fun clearDumpStatus() { _dumpStatus.value = null }
+
     fun takePhoto() = scope.launch { runCatching { session.value?.takePhoto() } }
     fun halfPress(down: Boolean) = scope.launch {
         runCatching {
