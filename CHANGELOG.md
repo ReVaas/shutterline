@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0] - 2026-12-13
+
+- Read the camera's current settings over Wi-Fi: in Profiles, "Read current settings from
+  camera" connects over Wi-Fi, reads the live settings, and lets you save them as a profile.
+  Settings that read cleanly today include film simulation, white balance and dynamic range;
+  more are being mapped. (Needs the camera connected over Bluetooth and Location on.)
+
 ## [0.6.1] - 2026-12-13
 
 - Tidied the screen: removed the self-test buttons and the "write a test photo" button for

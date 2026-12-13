@@ -99,3 +99,22 @@ To start image import over Wi-Fi:
 4. Join that Wi-Fi (WPA2) and reach the camera at `192.168.0.1`, PTP/IP ports **55740**
    command, **55741** through, **55742** event.
 
+## PTP/IP over Wi-Fi (reading settings)
+
+Reimplemented from libfuji / fuji-bridge (MIT); our own code. All little-endian.
+
+- **Transport:** TCP to `192.168.0.1:55740`.
+- **Init (82 bytes):** u32 length `0x52`, u32 `1`, u32 version `0x8F53E4F2`, a fixed 16-byte
+  client GUID (`5d48a5ad 0b7fb287 d0ded5d3 00000000`), then the client name as UTF-16LE from
+  offset 28. The reply is a failure when its u32 at offset 4 is `5`.
+- **Container:** u32 length, u16 type (1 command, 2 data, 3 response), u16 op/response code,
+  u32 transaction id, then u32 params (command) or payload (data) from offset 12.
+- **Sequence:** init → wait ~80 ms → OpenSession (`0x1002`, param 1), expect response `0x2001`.
+- **Read a setting:** GetDevicePropValue (`0x1015`, param = property code). The camera sends a
+  data packet (value bytes) then a response. Most look properties are u16.
+- **Reading a packet:** read the 4-byte length, then length−4 more bytes.
+
+Direct-mapping properties (camera value equals our schema code): film simulation `D001`,
+white balance `5005`, dynamic range `D007`. Tone/detail ranges (`D320`, `D321`, `D008`,
+`5015`, `D01C`, `D032`) use scaled codes and need per-setting value maps (to be worked out).
+Writing settings (SetDevicePropValue `0x1016`) and image transfer use the same framing.

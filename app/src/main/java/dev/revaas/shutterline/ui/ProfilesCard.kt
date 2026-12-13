@@ -43,11 +43,12 @@ import kotlinx.coroutines.launch
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun ProfilesCard() {
+fun ProfilesCard(controller: dev.revaas.shutterline.CameraController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { ProfileStore(context) }
     val profiles by store.profiles.collectAsState()
+    val liveRead by controller.liveRead.collectAsState()
 
     var editing by remember { mutableStateOf<Profile?>(null) }
     var aiBase by remember { mutableStateOf<Profile?>(null) }
@@ -57,10 +58,31 @@ fun ProfilesCard() {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Setting profiles", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Save as many camera looks as you like, and let Claude or Gemini help pick the settings. " +
-                    "Applying a profile to the camera comes with Wi-Fi control.",
+                "Save as many camera looks as you like, and let Claude or Gemini help pick the settings.",
                 style = MaterialTheme.typography.bodySmall,
             )
+
+            // Read the camera's current settings over Wi-Fi into a profile.
+            val reading = liveRead is dev.revaas.shutterline.LiveRead.Connecting || liveRead is dev.revaas.shutterline.LiveRead.Reading
+            Button(enabled = !reading, onClick = { controller.readLiveSettings() }) {
+                Text(if (reading) "Reading from camera…" else "Read current settings from camera")
+            }
+            when (val lr = liveRead) {
+                is dev.revaas.shutterline.LiveRead.Connecting -> Text("Connecting over Wi-Fi… approve the prompt if it appears.", style = MaterialTheme.typography.bodySmall)
+                is dev.revaas.shutterline.LiveRead.Reading -> Text("Reading settings…", style = MaterialTheme.typography.bodySmall)
+                is dev.revaas.shutterline.LiveRead.Failed -> Text("Couldn't read: ${lr.reason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                is dev.revaas.shutterline.LiveRead.Done -> {
+                    Text("Read ${lr.decoded.size} settings from the camera." + if (lr.raw.isNotEmpty()) " (${lr.raw.size} not mapped yet.)" else "", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            scope.launch { store.add(Profile.new("From camera").copy(values = CameraSettings.defaults() + lr.decoded)) }
+                            controller.clearLiveRead()
+                        }) { Text("Save as profile") }
+                        TextButton(onClick = { controller.clearLiveRead() }) { Text("Dismiss") }
+                    }
+                }
+                else -> {}
+            }
 
             if (profiles.isEmpty()) {
                 Text("No profiles yet.", style = MaterialTheme.typography.bodyMedium)
