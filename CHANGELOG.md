@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.1] - 2026-12-13
+
+- Testing-tab reports now follow the shared ReVaas naming (shutterline-test-… and
+  shutterline-crash-…), so they're easy to find. No visible change.
+
 ## [0.8.0] - 2026-12-13
 
 - New Camera / Testing tabs. The experimental tools (camera Wi-Fi, diagnostics, connection

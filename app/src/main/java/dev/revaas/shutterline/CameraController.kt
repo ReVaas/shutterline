@@ -256,7 +256,7 @@ class CameraController(private val app: Context) {
                     }
                 }
                 val file = dev.revaas.shutterline.report.ForClaude.writeReport(
-                    app, "shutterline-settings-${System.currentTimeMillis()}.txt", report,
+                    app, dev.revaas.shutterline.report.ForClaude.reportName("test", "settings"), report,
                 )
                 _dumpStatus.value = dev.revaas.shutterline.report.ForClaude.send(app, file)
             } catch (e: Exception) {
