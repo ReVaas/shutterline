@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.6] - 2026-12-13
+
+- The settings dump now records the exact bytes the camera returns for every setting, and no
+  longer shows settings the camera reports as "unavailable" as if they were real values (-1).
+  This is to work out how the remaining settings (tone, grain, colour) are encoded.
+
 ## [0.8.5] - 2026-12-14
 
 - Fix reading camera settings over Wi-Fi: use the correct PTP transaction numbering so the

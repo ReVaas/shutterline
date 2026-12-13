@@ -199,8 +199,9 @@ class CameraController(private val app: Context) {
                 ConnectionLog.add("camera device info: ${ptp.getDeviceInfo().size} bytes")
                 _liveRead.value = LiveRead.Reading
                 val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
-                ConnectionLog.add("read ${reading.decoded.size} settings from the camera (${reading.raw.size} not yet mapped)")
-                _liveRead.value = LiveRead.Done(reading.decoded, reading.raw)
+                val notMapped = reading.entries.count { it.available && it.decoded == null }
+                ConnectionLog.add("read ${reading.decoded.size} settings from the camera ($notMapped more reported but not yet mapped)")
+                _liveRead.value = LiveRead.Done(reading.decoded, notMapped)
             } catch (e: Exception) {
                 ConnectionLog.add("read live settings failed: ${e.message}")
                 _liveRead.value = LiveRead.Failed(e.message ?: e.javaClass.simpleName)
@@ -248,16 +249,17 @@ class CameraController(private val app: Context) {
                     appendLine("PTP device info: $deviceInfoBytes bytes")
                     reading.firstError?.let { appendLine("first read error: $it") }
                     appendLine()
-                    for (setting in dev.revaas.shutterline.profiles.CameraSettings.all) {
+                    appendLine("format: id [ptpCode] label: <raw bytes> -> meaning")
+                    appendLine()
+                    for (entry in reading.entries) {
+                        val setting = entry.setting
                         val code = "0x%04X".format(setting.ptpCode)
-                        val decoded = reading.decoded[setting.id]
-                        val raw = reading.raw[setting.id]
-                        val value = when {
-                            decoded != null -> "${setting.describe(decoded)} (decoded $decoded)"
-                            raw != null -> "raw 0x%04X (%d) — not mapped".format(raw, raw)
-                            else -> "not read"
+                        val meaning = when {
+                            entry.decoded != null -> "${setting.describe(entry.decoded)} (value ${entry.decoded})"
+                            entry.available -> "reported but not mapped to a known value"
+                            else -> "unavailable (camera returned no value in this mode)"
                         }
-                        appendLine("${setting.id} [$code] ${setting.label}: $value")
+                        appendLine("${setting.id} [$code] ${setting.label}: ${entry.hex} -> $meaning")
                     }
                 }
                 val file = dev.revaas.shutterline.report.ForClaude.writeReport(
@@ -303,6 +305,6 @@ sealed interface LiveRead {
     data object Idle : LiveRead
     data object Connecting : LiveRead
     data object Reading : LiveRead
-    data class Done(val decoded: Map<String, Int>, val raw: Map<String, Int>) : LiveRead
+    data class Done(val decoded: Map<String, Int>, val notMapped: Int) : LiveRead
     data class Failed(val reason: String) : LiveRead
 }
