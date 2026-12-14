@@ -148,10 +148,24 @@ keeps a stall from breaking the whole session.**
 **Bulk current values:** GetDevicePropValue(`D212`) returns a u16 count then that many
 `{u16 code, u32 value}` records. It is a **change queue, not a snapshot**: the first read after
 the session opens carries the full current state, and each later read carries only what has
-changed since, so accumulate the reads into one map. On the X-T50 the "look" settings (grain,
-tone, colour, clarity, NR, WB shift) are not individually readable with `0x1015` (they return an
-empty data phase) and appear only in this event snapshot. Auto ISO (`D02A`) reads as
-`0xFFFFFFFF`.
+changed since, so accumulate the reads into one map. On the X-T50 it carries only housekeeping
+(CameraState `DF00`, SelectedImgsMode `D220`, `DF41`), not the look settings. Auto ISO (`D02A`)
+reads as `0xFFFFFFFF`.
+
+**The recipe blob (`D185`, "RawConvProfile").** The X-T50 does not expose the look settings as
+individual properties (grain, tone, colour, sharpness, NR, clarity, colour chrome, WB shift,
+dynamic range all return an empty `0x1015` data phase). They live together in one blob read with
+GetDevicePropValue(`D185`). Layout: u16 field count at offset 0; u8 IOPCode string length; that
+many UTF-16 chars (the IOPCode as a hex string); zero padding; then at **offset 0x201** a packed
+array of u32 field values, one per field index. Field order (0-based): 0 shooting condition,
+1 file type, 2 image size, 3 image quality, 4 exposure bias, 5 dynamic range, 6 wide-DR,
+7 film simulation, 8 grain effect+size, 9 colour chrome effect, 10 WB shoot condition,
+11 WB mode, 12 WB shift R–G, 13 WB shift B–Y, 14 WB colour temp, 15 highlight tone,
+16 shadow tone, 17 colour, 18 sharpness, 19 noise reduction, 20 lens modulation, 21 colour space,
+22 black image tone, 23 unknown, 24 colour chrome FX blue, 25 monochromatic colour R-G,
+26 clarity, 27–28 unknown. Writing the recipe sends the same blob back (build the u32 array,
+the camera does not even require the trailing NUL in the IOPCode). Value→meaning maps per field
+are being worked out from captures.
 
 **Property codes (libfuji / gphoto2, both checked):** film simulation `D001`, white balance
 `5005`, exposure compensation `5010`, **ISO `D02A`** (ExposureIndex, *not* the standard `500F`),

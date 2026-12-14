@@ -153,9 +153,10 @@ class PtpClient(
         write(PtpPackets.command(opCode, nextTid(), params))
         var payload = ByteArray(0)
         var pkt = readPacket()
-        if (PtpPackets.type(pkt) == PtpPackets.TYPE_DATA) {
-            payload = PtpPackets.payload(pkt)
-            pkt = readPacket() // the response that follows the data
+        // A data phase may arrive as more than one packet; collect them until the response.
+        while (PtpPackets.type(pkt) == PtpPackets.TYPE_DATA) {
+            payload += PtpPackets.payload(pkt)
+            pkt = readPacket()
         }
         if (PtpPackets.code(pkt) != PtpPackets.RC_OK) {
             throw PtpException("operation 0x%04x failed (0x%04x)".format(opCode, PtpPackets.code(pkt)))

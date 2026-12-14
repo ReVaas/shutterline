@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.10] - 2026-12-14
+
+- Read the camera's whole "recipe" in one go from its RawConvProfile blob (property 0xD185),
+  which holds all the look settings (grain, tone, colour, sharpness, NR, clarity, colour chrome,
+  WB shift, dynamic range) that the camera won't return one by one. The dump now lists its
+  fields, ready to be mapped into the settings schema.
+
 ## [0.8.9] - 2026-12-14
 
 - Read the settings the camera only reports in bulk (grain, tone, colour, clarity, noise

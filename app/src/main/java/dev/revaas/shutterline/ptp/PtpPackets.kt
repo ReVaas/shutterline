@@ -121,6 +121,41 @@ object PtpPackets {
         return map
     }
 
+    /** Fujifilm's "RawConvProfile" property — one blob holding the whole recipe. */
+    const val DPC_RECIPE_BLOB = 0xD185
+
+    /** Field names for the 0xD185 recipe blob, indexed by position (the D185Props order). */
+    val RECIPE_FIELD_NAMES = arrayOf(
+        "shootingCondition", "fileType", "imageSize", "imageQuality", "exposureBias",
+        "dynamicRange", "wideDRange", "filmSimulation", "grainEffectAndSize", "chromeEffect",
+        "wbShootCond", "whiteBalanceMode", "wbShiftRedGreen", "wbShiftBlueYellow", "wbColorTemp",
+        "highlightTone", "shadowTone", "color", "sharpness", "noiseReduction",
+        "lensModulationOpt", "colorSpace", "blackImageTone", "unknown23", "colorChromeBlue",
+        "monochromaticColorRG", "clarity", "unknown27", "unknown28",
+    )
+
+    /** One decoded field from the recipe blob: its index, name and raw u32 value. */
+    data class RecipeField(val index: Int, val name: String, val value: Int)
+
+    /**
+     * Parses the 0xD185 recipe blob: a u16 field count at offset 0, an IOPCode string and
+     * padding, then a packed array of u32 field values starting at offset 0x201. Returns one
+     * entry per field, in index order.
+     */
+    fun parseRecipe(blob: ByteArray): List<RecipeField> {
+        if (blob.size < 2) return emptyList()
+        val count = u16(blob, 0)
+        val out = ArrayList<RecipeField>(count)
+        val base = 0x201
+        for (i in 0 until count) {
+            val off = base + i * 4
+            val value = if (off + 4 <= blob.size) u32(blob, off) else 0
+            val name = RECIPE_FIELD_NAMES.getOrElse(i) { "index$i" }
+            out.add(RecipeField(i, name, value))
+        }
+        return out
+    }
+
     /** One property descriptor from the 0x902B list: its code, data-type tag, current value and allowed values. */
     data class Descriptor(val code: Int, val type: Int, val current: Int?, val allowed: List<Int>)
 
