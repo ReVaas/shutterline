@@ -243,11 +243,25 @@ class CameraController(private val app: Context) {
                 // at once); it is the reliable source. We deliberately do NOT call 0x902B here —
                 // the X-T50 hangs on it and drops the connection.
                 val events = runCatching { ptp.getEvents() }.getOrDefault(emptyMap())
+                val recipe = runCatching { ptp.getPropValue(dev.revaas.shutterline.ptp.PtpPackets.DPC_RECIPE_BLOB) }.getOrDefault(ByteArray(0))
                 val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
                 val report = buildString {
                     appendLine("Shutterline ${BuildConfig.VERSION_NAME} camera settings dump")
                     appendLine("firmware ${(session.value?.state?.value as? SessionState.Ready)?.info?.firmware}")
                     reading.firstError?.let { appendLine("first read error: $it") }
+                    appendLine()
+
+                    appendLine("== Recipe blob (prop 0xD185): ${recipe.size} bytes ==")
+                    if (recipe.isEmpty()) {
+                        appendLine("(camera returned no recipe blob)")
+                    } else {
+                        appendLine("format: [index] name = value (hex)")
+                        for (f in dev.revaas.shutterline.ptp.PtpPackets.parseRecipe(recipe)) {
+                            appendLine("[%2d] %-20s = %d (0x%08X)".format(f.index, f.name, f.value, f.value))
+                        }
+                        appendLine("-- raw bytes (first ${minOf(recipe.size, 640)}) --")
+                        appendLine(recipe.take(640).joinToString(" ") { "%02x".format(it) })
+                    }
                     appendLine()
 
                     appendLine("== Event values (prop 0xD212): ${events.size} entries ==")
