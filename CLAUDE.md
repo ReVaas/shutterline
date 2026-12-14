@@ -100,8 +100,11 @@ Routing changes often; always trust the latest hub message over this note. As of
   what to do, that this session is the requester (name + ID), and whether the user approved it.
   Anything touching signing, secrets or permissions needs the user's approval (without it the
   Deck agent asks the user first). Never put secrets, passwords, the user's email or device
-  identifiers in the issue. It checks every ~10 min while its Deck session is open (👀 started,
-  👍 done, 😕 blocked) and replies with send_message. Check Deck results by their real effect
-  (secret exists, build passes), not only the reply.
+  identifiers in the issue. The Deck agent no longer watches the inbox automatically (it hit the
+  session's 2-hour limit; user decision 2026-12-14, playbook PR #33) — after posting a task, ask
+  the user to tell the Deck agent "check the inbox" at
+  https://claude.ai/code/session_01MuCQECT6DxRJPGCGbt7gx2. It reacts 👀 started, 👍 done, 😕
+  blocked and replies with send_message. Check Deck results by their real effect (secret exists,
+  build passes), not only the reply.
 - **Never approve the trusted-device card** (`confirm_repository_trust`): it permanently stops
   the hub from messaging this session.
