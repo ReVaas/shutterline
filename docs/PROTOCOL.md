@@ -146,7 +146,12 @@ this body read current values from the `D212` event list instead. A short socket
 keeps a stall from breaking the whole session.**
 
 **Bulk current values:** GetDevicePropValue(`D212`) returns a u16 count then that many
-`{u16 code, u32 value}` records — the live value of many properties at once.
+`{u16 code, u32 value}` records. It is a **change queue, not a snapshot**: the first read after
+the session opens carries the full current state, and each later read carries only what has
+changed since, so accumulate the reads into one map. On the X-T50 the "look" settings (grain,
+tone, colour, clarity, NR, WB shift) are not individually readable with `0x1015` (they return an
+empty data phase) and appear only in this event snapshot. Auto ISO (`D02A`) reads as
+`0xFFFFFFFF`.
 
 **Property codes (libfuji / gphoto2, both checked):** film simulation `D001`, white balance
 `5005`, exposure compensation `5010`, **ISO `D02A`** (ExposureIndex, *not* the standard `500F`),

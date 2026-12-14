@@ -31,6 +31,13 @@ class PtpClient(
     private var output: OutputStream? = null
     private var tid = 1
 
+    /**
+     * The camera's current property values, accumulated from the 0xD212 event list. That list is
+     * a change queue: the first read after the session opens carries the full current state, and
+     * later reads carry only what has changed, so we merge every read into this map.
+     */
+    private val liveValues = LinkedHashMap<Int, Int>()
+
     // Fujifilm device-property codes used for the remote-registration handshake.
     private val dpcEvents = 0xD212          // EventList: current values of many props at once
     private val dpcCameraState = 0xDF00     // CameraState (0 = waiting for the user to accept)
@@ -79,7 +86,9 @@ class PtpClient(
         val deadline = System.currentTimeMillis() + 8_000
         var granted = false
         while (System.currentTimeMillis() < deadline) {
-            val state = runCatching { PtpPackets.parseEvents(readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(dpcEvents)))[dpcCameraState] }.getOrNull()
+            // The first read here carries the full current state; keep it rather than discard it.
+            runCatching { refreshEvents() }
+            val state = liveValues[dpcCameraState]
             if (state != null && state != 0) { granted = true; break }
             ConnectionLog.add("camera PTP: waiting for the camera to accept the connection")
             delay(500)
@@ -105,9 +114,19 @@ class PtpClient(
     suspend fun getPropUInt(propCode: Int): Int? =
         runCatching { PtpPackets.readUInt(getPropValue(propCode)) }.getOrNull()
 
-    /** The camera's current values for many properties at once (property 0xD212). */
-    suspend fun getEvents(): Map<Int, Int> =
-        PtpPackets.parseEvents(readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(dpcEvents)))
+    /** Reads the 0xD212 event list and merges any changes into the accumulated current values. */
+    private suspend fun refreshEvents() {
+        liveValues.putAll(PtpPackets.parseEvents(readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(dpcEvents))))
+    }
+
+    /**
+     * The camera's current property values (code -> value), accumulated from the 0xD212 event
+     * list since the session opened. Refreshes once more to fold in any recent changes.
+     */
+    suspend fun getEvents(): Map<Int, Int> {
+        runCatching { refreshEvents() }
+        return LinkedHashMap(liveValues)
+    }
 
     /**
      * Fujifilm's property descriptors (op 0x902B): supported codes, current values and allowed

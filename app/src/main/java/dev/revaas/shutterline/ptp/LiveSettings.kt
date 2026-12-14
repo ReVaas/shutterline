@@ -35,14 +35,18 @@ object LiveSettings {
         is RangeSetting -> if (rawValue in setting.min..setting.max) rawValue else null
     }
 
-    /** True if a payload is all 0xFF — the camera's "unavailable / not set" marker. */
-    private fun isUnavailable(bytes: ByteArray): Boolean = bytes.isNotEmpty() && bytes.all { it == 0xFF.toByte() }
-
     private fun hex(bytes: ByteArray): String =
         if (bytes.isEmpty()) "(empty)" else bytes.joinToString(" ") { "%02x".format(it) }
 
-    /** Reads every schema setting from the camera. */
+    /**
+     * Reads every schema setting from the camera. Each setting is read directly
+     * (GetDevicePropValue); when the camera returns no bytes for it, we fall back to its value in
+     * the bulk event snapshot (0xD212), where the "look" settings that aren't individually
+     * readable do appear. An empty direct read with no event value means the setting is
+     * unavailable; a value is decoded only when it matches an allowed value in our schema.
+     */
     suspend fun read(client: PtpClient): Reading {
+        val events = runCatching { client.getEvents() }.getOrDefault(emptyMap())
         val entries = mutableListOf<Entry>()
         var firstError: String? = null
         for (setting in CameraSettings.all) {
@@ -50,15 +54,20 @@ object LiveSettings {
                 client.getPropValue(setting.ptpCode)
             } catch (e: Exception) {
                 if (firstError == null) firstError = "%s 0x%04X: %s".format(setting.id, setting.ptpCode, e.message)
-                entries.add(Entry(setting, "(error)", available = false, decoded = null))
-                continue
+                null
             }
-            if (isUnavailable(bytes)) {
-                entries.add(Entry(setting, hex(bytes), available = false, decoded = null))
-            } else {
-                val value = PtpPackets.readUInt(bytes)
-                entries.add(Entry(setting, hex(bytes), available = true, decoded = decode(setting, value)))
+            val entry = when {
+                bytes != null && bytes.isNotEmpty() -> {
+                    val value = PtpPackets.readUInt(bytes)
+                    Entry(setting, hex(bytes), available = true, decoded = decode(setting, value))
+                }
+                events.containsKey(setting.ptpCode) -> {
+                    val value = events.getValue(setting.ptpCode)
+                    Entry(setting, "event 0x%08X".format(value), available = true, decoded = decode(setting, value))
+                }
+                else -> Entry(setting, if (bytes == null) "(error)" else "(empty)", available = false, decoded = null)
             }
+            entries.add(entry)
         }
         if (entries.all { it.decoded == null } && firstError != null) {
             ConnectionLog.add("no settings read; first error: $firstError")

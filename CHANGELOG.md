@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.9] - 2026-12-14
+
+- Read the settings the camera only reports in bulk (grain, tone, colour, clarity, noise
+  reduction, WB shift): capture the camera's current-values snapshot when connecting and use it
+  for any setting the camera won't hand over individually. ISO now reads correctly as Auto.
+
 ## [0.8.8] - 2026-12-13
 
 - Fix the settings read dropping the camera connection: the X-T50 hangs on Fujifilm's
