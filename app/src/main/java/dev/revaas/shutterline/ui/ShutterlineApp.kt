@@ -137,7 +137,7 @@ private fun TestingTab(controller: CameraController) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
-            Text("Read every camera setting (including the ones not mapped yet) and send the report to For Claude. Helps map the remaining settings.", style = MaterialTheme.typography.bodySmall)
+            Text("Read every camera setting (including the ones not mapped yet) and send the report, with the recent connection log, to For Claude. Helps map the remaining settings.", style = MaterialTheme.typography.bodySmall)
             dumpStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = ready, onClick = { controller.dumpCameraSettings() }) { Text("Dump settings to For Claude") }
