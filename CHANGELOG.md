@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.11] - 2026-12-14
+
+- The settings dump now includes the recent connection log at the end, so one tap shares both
+  the settings and the context (no need to share the log separately).
+
 ## [0.8.10] - 2026-12-14
 
 - Read the camera's whole "recipe" in one go from its RawConvProfile blob (property 0xD185),

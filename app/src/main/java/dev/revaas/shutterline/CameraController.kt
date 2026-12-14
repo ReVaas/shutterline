@@ -281,6 +281,10 @@ class CameraController(private val app: Context) {
                         }
                         appendLine("${setting.id} [$code] ${setting.label}: ${entry.hex} -> $meaning")
                     }
+                    appendLine()
+
+                    appendLine("== Connection log (recent) ==")
+                    for (line in ConnectionLog.lines.value.takeLast(40)) appendLine(line)
                 }
                 val file = dev.revaas.shutterline.report.ForClaude.writeReport(
                     app, dev.revaas.shutterline.report.ForClaude.reportName("test", "settings"), report,
