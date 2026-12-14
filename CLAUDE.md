@@ -88,15 +88,20 @@ session: attach the repo read-only with add_repo if it isn't in the session yet.
 
 ## Coordination (hub and Deck agent)
 
-Routing changes often; always trust the latest hub message over this note. As of 2026-12-13:
+Routing changes often; always trust the latest hub message over this note. As of 2026-12-14:
 
 - **The hub** is "Hub 2: phone, inbox & playbook" (`session_01MuCQEA11XCjFAXwnBvNLTY`), reached
   with the claude-code-remote `send_message` tool. (The earlier `app-playbook#20` inbox is
-  retired.) Message it with released versions, Deck requests, and questions for the user.
+  retired.) Message it with released versions and questions for the user — not Deck requests.
 - **Deck agent** (user's Steam Deck): can do Deck files, `gh` as ReVaas (incl. setting Actions
-  secrets), rclone Drive, and send files to the Pixel over KDE Connect. Send Deck requests to
-  the hub — say exactly what to do and whether the user approved it — and the hub relays them;
-  the Deck agent replies directly with send_message. Check Deck results by their real effect
+  secrets), rclone Drive, and send files to the Pixel over KDE Connect. Reach it **directly via
+  the `Deck inbox` issue (#47)** (user decision 2026-12-14, playbook PR #30, CONVENTIONS §1), not
+  through the hub: post one comment per task, first line `Deck task <id>: <title>`, then exactly
+  what to do, that this session is the requester (name + ID), and whether the user approved it.
+  Anything touching signing, secrets or permissions needs the user's approval (without it the
+  Deck agent asks the user first). Never put secrets, passwords, the user's email or device
+  identifiers in the issue. It checks every ~10 min while its Deck session is open (👀 started,
+  👍 done, 😕 blocked) and replies with send_message. Check Deck results by their real effect
   (secret exists, build passes), not only the reply.
 - **Never approve the trusted-device card** (`confirm_repository_trust`): it permanently stops
   the hub from messaging this session.
