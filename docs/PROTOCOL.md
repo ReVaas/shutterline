@@ -129,10 +129,15 @@ registers as a remote, the same step XApp performs:
 1. Poll GetDevicePropValue(`D212`, the EventList) and read CameraState `DF00` from it; `0`
    means "waiting for the user to accept" (on our BLE-launched link the camera usually grants
    access immediately, so this passes without a prompt).
-2. Read `DF25` (RemoteGetObjectVersion) and `DF24` (RemoteVersion) — best effort.
-3. **SetDevicePropValue(`DF01`, u16 `5`)** — ClientState → remote mode. This is the switch that
-   makes the full property set readable.
-4. Optionally SetDevicePropValue(`DF24`, u32 `0x0002000C`).
+2. Read `DF25` (RemoteGetObjectVersion) — best effort.
+3. The modern XApp wireless handshake (what the X-T50 needs — mode `5` alone leaves it in a
+   limited state, `DF00` stays `18` = `FUJI_LIMITED_IMG_TRANSMISSION`, and the recipe/look
+   settings stay hidden): **SetDevicePropValue(`DF00`, u16 `6`)** (CameraState → remote access),
+   **SetDevicePropValue(`DF01`, u16 `22`)** (ClientState → `REMOTE_LIVE_VIEW_XAPP`), then **read
+   `DF2A` and write the same value back** (a handshake ack).
+4. Optionally read `DF24` then SetDevicePropValue(`DF24`, u32 `0x0002000C`).
+5. libfuji then calls InitiateOpenCapture and opens the event (`55741`) and liveview (`55742`)
+   sockets; we try reading settings without those first and add them only if needed.
 
 **`GetDeviceInfo` (`0x1001`) is not used over Wi-Fi** — it returns an empty payload. Fujifilm's
 real "device info" is vendor operation **`0x902B` (GetPropertyDescriptors)**: a u32 entry count,

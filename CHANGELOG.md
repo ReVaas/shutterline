@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.12] - 2026-12-15
+
+- Enter full remote mode the way Fujifilm's own app does over Wi-Fi (set camera state to remote
+  access, switch to the live-view remote mode, echo the handshake property). The camera was
+  staying in a limited state that hid the recipe and the look settings; this should unlock them.
+
 ## [0.8.11] - 2026-12-14
 
 - The settings dump now includes the recent connection log at the end, so one tap shares both
