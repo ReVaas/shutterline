@@ -41,10 +41,12 @@ class PtpClient(
     // Fujifilm device-property codes used for the remote-registration handshake.
     private val dpcEvents = 0xD212          // EventList: current values of many props at once
     private val dpcCameraState = 0xDF00     // CameraState (0 = waiting for the user to accept)
-    private val dpcClientState = 0xDF01     // ClientState: set to 5 to register as a remote
+    private val dpcClientState = 0xDF01     // ClientState: the mode the client is asking for
     private val dpcRemoteVersion = 0xDF24
     private val dpcRemoteObjVersion = 0xDF25
-    private val fujiRemoteMode = 5
+    private val dpcUnknownDf2a = 0xDF2A     // read then echoed back during the XApp remote handshake
+    private val fujiRemoteAccess = 6        // CameraState: full remote access
+    private val fujiLiveViewMode = 22       // ClientState: the modern XApp live-view remote mode
     private val fujiRemoteVersion = 0x2000C
 
     /** Connects, runs the init handshake, opens a session and registers as a remote. */
@@ -78,9 +80,11 @@ class PtpClient(
     }
 
     /**
-     * Fujifilm cameras only expose their full set of settings once the client registers as a
-     * remote: wait for the camera to grant access, then set ClientState (0xDF01) to remote mode.
-     * Done best-effort — a failure here still leaves the always-available basics readable.
+     * Enters full remote mode. The X-T50 stays in a limited state (and won't expose the recipe
+     * or the look settings) until the client drives it the way the modern Fujifilm app does on a
+     * wireless link: wait for the camera to grant access, write CameraState (0xDF00) to remote
+     * access, switch ClientState (0xDF01) to the live-view remote mode, then read and echo DF2A.
+     * Best-effort — a failure here still leaves the always-available basics readable.
      */
     private suspend fun registerAsRemote() {
         val deadline = System.currentTimeMillis() + 8_000
@@ -94,15 +98,21 @@ class PtpClient(
             delay(500)
         }
         if (!granted) ConnectionLog.add("camera PTP: proceeding without an explicit accept")
-        runCatching { readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(dpcRemoteObjVersion)) }
-        runCatching { readDataOp(PtpPackets.OP_GET_PROP_VALUE, intArrayOf(dpcRemoteVersion)) }
-        val registered = runCatching { setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiRemoteMode)) }
-        if (registered.isSuccess) {
+        runCatching { getPropValue(dpcRemoteObjVersion) }
+        val entered = runCatching {
+            setPropValue(dpcCameraState, PtpPackets.valueBytes16(fujiRemoteAccess)) // DF00 -> remote access
+            setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiLiveViewMode)) // DF01 -> live-view remote
+            val df2a = getPropValue(dpcUnknownDf2a)                                 // read DF2A…
+            if (df2a.isNotEmpty()) setPropValue(dpcUnknownDf2a, df2a)               // …and echo it back
+        }
+        if (entered.isSuccess) {
+            runCatching { getPropValue(dpcRemoteVersion) }
             runCatching { setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion)) }
             delay(200)
-            ConnectionLog.add("camera PTP: registered as remote")
+            runCatching { refreshEvents() }
+            ConnectionLog.add("camera PTP: entered remote mode (state=${liveValues[dpcCameraState]})")
         } else {
-            ConnectionLog.add("camera PTP: could not register as remote: ${registered.exceptionOrNull()?.message}")
+            ConnectionLog.add("camera PTP: could not enter remote mode: ${entered.exceptionOrNull()?.message}")
         }
     }
 
