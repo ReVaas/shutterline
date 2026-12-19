@@ -7,11 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiNetworkSpecifier
 import dev.revaas.shutterline.ConnectionLog
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import java.net.InetSocketAddress
-import java.net.Socket
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -23,12 +19,6 @@ import kotlin.coroutines.resumeWithException
  * connecting to that device Wi-Fi.
  */
 class WifiJoiner(context: Context) {
-
-    /** The Fujifilm access point and its PTP/IP command port. */
-    companion object {
-        const val CAMERA_HOST = "192.168.0.1"
-        const val COMMAND_PORT = 55740
-    }
 
     private val appContext = context.applicationContext
     private val cm = appContext.getSystemService(ConnectivityManager::class.java)
@@ -92,19 +82,6 @@ class WifiJoiner(context: Context) {
             }
             cont.invokeOnCancellation { release() }
         }
-    }
-
-    /** Opens a TCP connection to the camera's command port, to prove the link works. */
-    suspend fun canReachCamera(timeoutMs: Int = 8_000): Boolean = withContext(Dispatchers.IO) {
-        val net = network ?: return@withContext false
-        val ok = runCatching {
-            net.socketFactory.createSocket().use { s: Socket ->
-                s.connect(InetSocketAddress(CAMERA_HOST, COMMAND_PORT), timeoutMs)
-                true
-            }
-        }.getOrElse { ConnectionLog.add("camera not reachable yet: ${it.message}"); false }
-        if (ok) ConnectionLog.add("camera reachable at $CAMERA_HOST:$COMMAND_PORT")
-        ok
     }
 
     /** Leaves the camera Wi-Fi and restores normal networking. */
