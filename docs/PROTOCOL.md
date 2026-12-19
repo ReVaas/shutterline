@@ -136,8 +136,12 @@ registers as a remote, the same step XApp performs:
    **SetDevicePropValue(`DF01`, u16 `22`)** (ClientState → `REMOTE_LIVE_VIEW_XAPP`), then **read
    `DF2A` and write the same value back** (a handshake ack).
 4. Optionally read `DF24` then SetDevicePropValue(`DF24`, u32 `0x0002000C`).
-5. libfuji then calls InitiateOpenCapture and opens the event (`55741`) and liveview (`55742`)
-   sockets; we try reading settings without those first and add them only if needed.
+5. **InitiateOpenCapture** (`0x101C`, params `0, 0`): tells the camera to open its remote-mode
+   sockets. Then connect the **event channel** — a second plain TCP socket to `192.168.0.1:55741`
+   (Fujifilm sends no init packet on it; the bare connection is enough, and we keep it open
+   without reading). The liveview socket (`55742`) is only for live-view frames and is not
+   needed to read settings. Only once the event channel is connected does the camera leave the
+   limited state and expose the recipe blob and the look settings.
 
 **`GetDeviceInfo` (`0x1001`) is not used over Wi-Fi** — it returns an empty payload. Fujifilm's
 real "device info" is vendor operation **`0x902B` (GetPropertyDescriptors)**: a u32 entry count,

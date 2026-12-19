@@ -29,6 +29,8 @@ class PtpClient(
     private var socket: Socket? = null
     private var input: DataInputStream? = null
     private var output: OutputStream? = null
+    private var eventSocket: Socket? = null
+    private val eventPort = 55741
     private var tid = 1
 
     /**
@@ -108,12 +110,38 @@ class PtpClient(
         if (entered.isSuccess) {
             runCatching { getPropValue(dpcRemoteVersion) }
             runCatching { setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion)) }
+            // InitiateOpenCapture tells the camera to open its remote-mode sockets; it then
+            // expects the client to connect the event channel. Only once that is done does the
+            // camera leave the limited state and expose the recipe and the look settings.
+            val capture = runCatching {
+                val resp = sendCommandExpectResponse(PtpPackets.OP_INITIATE_OPEN_CAPTURE, nextTid(), intArrayOf(0, 0))
+                if (PtpPackets.code(resp) != PtpPackets.RC_OK) {
+                    throw PtpException("InitiateOpenCapture failed (0x%04x)".format(PtpPackets.code(resp)))
+                }
+            }
+            if (capture.isFailure) ConnectionLog.add("camera PTP: open capture failed: ${capture.exceptionOrNull()?.message}")
+            runCatching { refreshEvents() }
+            delay(50)
+            runCatching { openEventChannel() }
             delay(200)
             runCatching { refreshEvents() }
             ConnectionLog.add("camera PTP: entered remote mode (state=${liveValues[dpcCameraState]})")
         } else {
             ConnectionLog.add("camera PTP: could not enter remote mode: ${entered.exceptionOrNull()?.message}")
         }
+    }
+
+    /**
+     * Opens the camera's event channel (a second TCP connection on port 55741). Fujifilm does
+     * not send an init packet on it — the bare connection is enough. We keep it open but do not
+     * read it; the camera needs it connected to treat us as a full remote.
+     */
+    private fun openEventChannel() {
+        val s = socketFactory.createSocket()
+        s.connect(InetSocketAddress(host, eventPort), 4_000)
+        s.tcpNoDelay = true
+        eventSocket = s
+        ConnectionLog.add("camera PTP: event channel connected")
     }
 
     /** Reads a device property's raw value bytes. */
@@ -214,8 +242,10 @@ class PtpClient(
     }
 
     fun close() {
+        runCatching { eventSocket?.close() }
         runCatching { socket?.close() }
         socket = null
+        eventSocket = null
         input = null
         output = null
     }

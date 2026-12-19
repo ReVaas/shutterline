@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.14] - 2026-12-19
+
+- Complete the full-remote handshake: after switching to remote mode, send InitiateOpenCapture
+  and connect the camera's event channel (port 55741). The camera was staying in a limited state
+  that hid the recipe and the look settings; this is the step that should unlock them.
+
 ## [0.8.13] - 2026-12-19
 
 - Tidy the Testing tab: remove the camera Wi-Fi test (the Wi-Fi hand-off is confirmed and is

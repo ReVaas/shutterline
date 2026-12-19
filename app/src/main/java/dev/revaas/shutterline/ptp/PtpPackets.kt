@@ -25,6 +25,9 @@ object PtpPackets {
     const val OP_GET_PROP_VALUE = 0x1015
     const val OP_SET_PROP_VALUE = 0x1016
 
+    /** Standard PTP InitiateOpenCapture — Fujifilm uses it to enter full remote mode. */
+    const val OP_INITIATE_OPEN_CAPTURE = 0x101C
+
     /** Fujifilm's own "get all property descriptors" operation (its real device info over Wi-Fi). */
     const val OP_FUJI_PROP_DESCRIPTORS = 0x902B
 
