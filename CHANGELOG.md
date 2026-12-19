@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.13] - 2026-12-19
+
+- Tidy the Testing tab: remove the camera Wi-Fi test (the Wi-Fi hand-off is confirmed and is
+  now exercised by the settings dump) and drop the unused clock/location self-test code. The
+  shutter, clock sync, settings dump and connection log are unchanged.
+
 ## [0.8.12] - 2026-12-15
 
 - Enter full remote mode the way Fujifilm's own app does over Wi-Fi (set camera state to remote

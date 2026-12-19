@@ -17,7 +17,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDateTime
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 
 /** A fix to send to the camera, or null if location sync is off or no fix is available. */
 interface LocationProvider {
@@ -280,69 +279,6 @@ class CameraSession(
         delay(150)
         shutter(ShutterAction.RELEASE)
     }
-
-    // ---- Self-tests -------------------------------------------------------------
-
-    private val clock = DateTimeFormatter.ofPattern("HH:mm:ss")
-
-    /** Syncs the clock, then takes a photo, so its recorded time can be compared with the log. */
-    suspend fun clockTest() {
-        val client = gatt ?: return ConnectionLog.add("clock test: not connected")
-        syncClock(client)
-        val zone = java.time.ZoneId.systemDefault()
-        ConnectionLog.add("clock test: sent phone time ${LocalDateTime.now().format(clock)} ($zone, UTC${java.time.ZonedDateTime.now().offset})")
-        delay(1_000)
-        takePhoto()
-        ConnectionLog.add("clock test: photo taken at phone time ${LocalDateTime.now().format(clock)}. Compare with the photo's time on the camera.")
-    }
-
-    /** Sends a fresh location, then takes a photo that should carry it. Respects the location setting. */
-    suspend fun locationTest() {
-        val client = gatt ?: return ConnectionLog.add("location test: not connected")
-        val fix = location.currentFix()
-        if (fix == null) {
-            ConnectionLog.add("location test: no location to send (${location.whyNot()})")
-            return
-        }
-        val ageSeconds = (System.currentTimeMillis() - fix.timeMillis) / 1000
-        writeFix(client, fix)
-        ConnectionLog.add("location test: sent a fix, accuracy about ${fix.accuracyMetres.toInt()} m, ${ageSeconds} s old")
-        delay(1_000)
-        takePhoto()
-        ConnectionLog.add("location test: photo taken at ${LocalDateTime.now().format(clock)}. Check it for a location.")
-    }
-
-    /**
-     * Lists the time and location characteristics and reads the readable ones. Only these
-     * services are read: others can hold identifiers or Wi-Fi credentials.
-     */
-    suspend fun inspectTimeData() {
-        val client = gatt ?: return ConnectionLog.add("time data: not connected")
-        val tz = client.find(FujiGatt.CHR_UTC_TIME_ZONE)
-        val services = setOf(FujiGatt.SVC_TIME, FujiGatt.SVC_LOCATION) + listOfNotNull(tz?.service)
-        val chars = client.characteristics(services)
-        ConnectionLog.add("time data: ${chars.size} characteristics in ${services.size} services" +
-            (tz?.let { "; time-zone characteristic is in service ${it.service.toString().take(8)}" } ?: "; no time-zone characteristic"))
-        for (c in chars) {
-            val line = "  ${c.service.toString().take(8)}/${c.uuid.toString().take(8)} ${props(c.properties)}"
-            if (c.properties and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_READ != 0) {
-                val value = runCatching { client.read(c.service, c.uuid) }
-                ConnectionLog.add(line + value.fold({ " = ${it.toHex()}" }, { " read failed: ${it.message}" }))
-            } else {
-                ConnectionLog.add(line)
-            }
-        }
-    }
-
-    private fun props(p: Int): String = buildString {
-        if (p and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_READ != 0) append('R')
-        if (p and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE != 0) append('W')
-        if (p and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) append('w')
-        if (p and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) append('N')
-        if (p and android.bluetooth.BluetoothGattCharacteristic.PROPERTY_INDICATE != 0) append('I')
-    }
-
-    private fun ByteArray.toHex() = joinToString(" ") { "%02x".format(it) }
 
     // ---- Wi-Fi hand-off ---------------------------------------------------------
 

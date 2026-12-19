@@ -137,42 +137,6 @@ class CameraController(private val app: Context) {
         settings.saveCamera(null)
     }
 
-    // ---- Wi-Fi hand-off test ----------------------------------------------------
-
-    private val _wifiTest = MutableStateFlow<WifiTest>(WifiTest.Idle)
-    val wifiTest: StateFlow<WifiTest> = _wifiTest
-
-    private val wifiTestRunning = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    fun testCameraWifi() {
-        if (!wifiTestRunning.compareAndSet(false, true)) return // ignore double taps
-        scope.launch {
-            val s = session.value
-            if (s == null || s.state.value !is SessionState.Ready) {
-                _wifiTest.value = WifiTest.Failed("Connect the camera over Bluetooth first")
-                wifiTestRunning.set(false)
-                return@launch
-            }
-            val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
-            try {
-                _wifiTest.value = WifiTest.LaunchingAp
-                val creds = s.launchWifi()
-                _wifiTest.value = WifiTest.Joining
-                joiner.join(creds.ssid, creds.passphrase)
-                _wifiTest.value = WifiTest.CheckingReach
-                val reachable = joiner.canReachCamera()
-                _wifiTest.value = if (reachable) WifiTest.Reachable else WifiTest.JoinedNoReach
-                ConnectionLog.add(if (reachable) "Wi-Fi test: success" else "Wi-Fi test: joined but camera not reachable")
-            } catch (e: Exception) {
-                ConnectionLog.add("Wi-Fi test failed: ${e.message}")
-                _wifiTest.value = WifiTest.Failed(e.message ?: e.javaClass.simpleName)
-            } finally {
-                joiner.release()
-                wifiTestRunning.set(false)
-            }
-        }
-    }
-
     // ---- Read live settings over Wi-Fi ------------------------------------------
 
     private val _liveRead = MutableStateFlow<LiveRead>(LiveRead.Idle)
@@ -309,20 +273,7 @@ class CameraController(private val app: Context) {
             session.value?.shutter(if (down) CameraSession.ShutterAction.HALF_PRESS else CameraSession.ShutterAction.RELEASE)
         }
     }
-    fun clockTest() = scope.launch { runCatching { session.value?.clockTest() }.onFailure { ConnectionLog.add("clock test failed: ${it.message}") } }
-    fun locationTest() = scope.launch { runCatching { session.value?.locationTest() }.onFailure { ConnectionLog.add("location test failed: ${it.message}") } }
-    fun inspectTimeData() = scope.launch { runCatching { session.value?.inspectTimeData() }.onFailure { ConnectionLog.add("time data failed: ${it.message}") } }
     fun syncClockNow() = scope.launch { runCatching { session.value?.syncClockNow() } }
-}
-
-sealed interface WifiTest {
-    data object Idle : WifiTest
-    data object LaunchingAp : WifiTest
-    data object Joining : WifiTest
-    data object CheckingReach : WifiTest
-    data object Reachable : WifiTest
-    data object JoinedNoReach : WifiTest
-    data class Failed(val reason: String) : WifiTest
 }
 
 sealed interface LiveRead {
