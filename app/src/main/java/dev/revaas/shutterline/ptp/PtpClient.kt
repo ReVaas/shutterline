@@ -47,6 +47,8 @@ class PtpClient(
     private val dpcRemoteVersion = 0xDF24
     private val dpcRemoteObjVersion = 0xDF25
     private val dpcUnknownDf2a = 0xDF2A     // read then echoed back during the XApp remote handshake
+    private val dpcGalleryExVersion = 0xDF28 // RemotePhotoViewExVersion: read + echoed in gallery setup
+    private val fujiGalleryMode = 20        // ClientState: XApp image-view (gallery) mode
     private val fujiRemoteAccess = 6        // CameraState: full remote access
     private val fujiLiveViewMode = 22       // ClientState: the modern XApp live-view remote mode
     private val fujiRemoteVersion = 0x2000C
@@ -82,11 +84,13 @@ class PtpClient(
     }
 
     /**
-     * Enters full remote mode. The X-T50 stays in a limited state (and won't expose the recipe
-     * or the look settings) until the client drives it the way the modern Fujifilm app does on a
-     * wireless link: wait for the camera to grant access, write CameraState (0xDF00) to remote
-     * access, switch ClientState (0xDF01) to the live-view remote mode, then read and echo DF2A.
-     * Best-effort — a failure here still leaves the always-available basics readable.
+     * Enters full remote mode the way the modern Fujifilm app does over a wireless link. The
+     * X-T50 stays in a limited state (and won't expose the recipe or the look settings) until it
+     * is driven through the whole sequence: wait for access, enter the XApp gallery mode
+     * (ClientState 0xDF01 = 20) and echo DF28, then switch gallery -> live view (write CameraState
+     * 0xDF00 = 6, ClientState 0xDF01 = 22, echo DF2A). It is that switch that promotes the camera
+     * to remote access. Finally InitiateOpenCapture and the event channel start the remote
+     * sockets. Best-effort — a failure still leaves the always-available basics readable.
      */
     private suspend fun registerAsRemote() {
         val deadline = System.currentTimeMillis() + 8_000
@@ -100,7 +104,18 @@ class PtpClient(
             delay(500)
         }
         if (!granted) ConnectionLog.add("camera PTP: proceeding without an explicit accept")
-        runCatching { getPropValue(dpcRemoteObjVersion) }
+        runCatching { getPropValue(dpcRemoteObjVersion) } // DF25
+        runCatching { getPropValue(dpcRemoteVersion) }    // DF24
+
+        // 1) Enter the XApp gallery mode first — the camera won't switch straight to live view.
+        runCatching {
+            setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiGalleryMode)) // DF01 -> gallery
+            refreshEvents()
+            val df28 = getPropValue(dpcGalleryExVersion)                           // read DF28…
+            if (df28.isNotEmpty()) setPropValue(dpcGalleryExVersion, df28)         // …and echo it back
+        }
+
+        // 2) Switch gallery -> live view; this transition promotes the camera to remote access.
         val entered = runCatching {
             setPropValue(dpcCameraState, PtpPackets.valueBytes16(fujiRemoteAccess)) // DF00 -> remote access
             setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiLiveViewMode)) // DF01 -> live-view remote
@@ -108,11 +123,10 @@ class PtpClient(
             if (df2a.isNotEmpty()) setPropValue(dpcUnknownDf2a, df2a)               // …and echo it back
         }
         if (entered.isSuccess) {
-            runCatching { getPropValue(dpcRemoteVersion) }
             runCatching { setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion)) }
-            // Try to reach full remote (needed for the recipe and the look settings): connect the
-            // event channel, then InitiateOpenCapture. Best-effort and time-bounded — the X-T50
-            // may ignore this, and we must not stall the settings read waiting on a reply.
+            // 3) Start the remote sockets: connect the event channel, then InitiateOpenCapture.
+            // Best-effort and time-bounded — the X-T50 may ignore it, and we must not stall the
+            // settings read waiting on a reply.
             runCatching { openEventChannel() }
             val prevTimeout = runCatching { socket?.soTimeout ?: 12_000 }.getOrDefault(12_000)
             runCatching { socket?.soTimeout = 4_000 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.18] - 2026-12-20
+
+- Full-remote entry now follows the modern app's real sequence: enter the camera's gallery mode
+  first, then switch to live-view remote (the switch is what promotes the camera out of the
+  limited state). Aimed at unlocking the recipe and the remaining settings for reading.
+
 ## [0.8.17] - 2026-12-20
 
 - The write test now sends its result to For Claude (like the settings dump), so the outcome is
