@@ -4,6 +4,7 @@ import dev.revaas.shutterline.ConnectionLog
 import dev.revaas.shutterline.profiles.CameraSettings
 import dev.revaas.shutterline.profiles.EnumSetting
 import dev.revaas.shutterline.profiles.RangeSetting
+import dev.revaas.shutterline.profiles.RawSetting
 import dev.revaas.shutterline.profiles.Setting
 
 /**
@@ -33,6 +34,7 @@ object LiveSettings {
     fun decode(setting: Setting, rawValue: Int): Int? = when (setting) {
         is EnumSetting -> if (setting.options.any { it.code == rawValue }) rawValue else null
         is RangeSetting -> if (rawValue in setting.min..setting.max) rawValue else null
+        is RawSetting -> rawValue
     }
 
     private fun hex(bytes: ByteArray): String =

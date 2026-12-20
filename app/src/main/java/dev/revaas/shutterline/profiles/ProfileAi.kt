@@ -26,6 +26,7 @@ object ProfileAi {
             when (s) {
                 is EnumSetting -> appendLine("- ${s.id} (${s.label}): " + s.options.joinToString(", ") { "${it.code}=${it.label}" })
                 is RangeSetting -> appendLine("- ${s.id} (${s.label}): whole numbers ${s.min}..${s.max}${if (s.suffix.isNotEmpty()) " (${s.suffix})" else ""}")
+                is RawSetting -> appendLine("- ${s.id} (${s.label}): raw camera value (encoding not mapped yet)")
             }
         }
         if (basedOn != null) {

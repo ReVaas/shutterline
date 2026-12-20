@@ -48,6 +48,20 @@ data class RangeSetting(
     override fun describe(value: Int) = (if (value > 0) "+$value" else "$value") + suffix
 }
 
+/**
+ * A setting whose value encoding we have not mapped yet (e.g. shutter speed, aperture): it reads
+ * and reports the camera's raw value so the encoding can be worked out, and accepts any value.
+ */
+data class RawSetting(
+    override val id: String,
+    override val label: String,
+    override val group: String,
+    override val ptpCode: Int,
+) : Setting {
+    override fun isValid(value: Int) = true
+    override fun describe(value: Int) = "%d (0x%X)".format(value, value)
+}
+
 object CameraSettings {
 
     private fun offWeakStrong(id: String, label: String, group: String, ptp: Int) = EnumSetting(
@@ -108,13 +122,18 @@ object CameraSettings {
             1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800).map { Option(it, "$it") }),
     )
 
+    // Core exposure controls. Fujifilm's own codes (ShutterSpeed 0xD219, Aperture 0xD218); their
+    // value encoding isn't mapped yet, so they read as raw for now.
+    val shutterSpeed = RawSetting("shutterSpeed", "Shutter speed", "Exposure", 0xD219)
+    val aperture = RawSetting("aperture", "Aperture", "Exposure", 0xD218)
+
     /** Every setting, in display order. */
     val all: List<Setting> = listOf(
         filmSimulation, grain, colorChrome, colorChromeFxBlue,
         dynamicRange, highlightTone, shadowTone, color,
         sharpness, highIsoNr, clarity,
         whiteBalance, wbShiftRed, wbShiftBlue,
-        exposureCompensation, iso,
+        exposureCompensation, iso, shutterSpeed, aperture,
     )
 
     val byId: Map<String, Setting> = all.associateBy { it.id }
@@ -126,6 +145,7 @@ object CameraSettings {
         setting.id to when (setting) {
             is EnumSetting -> setting.default
             is RangeSetting -> setting.defaultValue
+            is RawSetting -> 0
         }
     }
 }
