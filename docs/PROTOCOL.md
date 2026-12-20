@@ -178,6 +178,7 @@ are being worked out from captures.
 
 **Property codes (libfuji / gphoto2, both checked):** film simulation `D001`, white balance
 `5005`, exposure compensation `5010`, **ISO `D02A`** (ExposureIndex, *not* the standard `500F`),
+shutter speed `D219`, aperture `D218` (raw encodings not mapped yet),
 highlight tone `D320`, shadow tone `D321`, colour/saturation `D008`, noise reduction `D01C`,
 grain `D023`, colour chrome FX blue `D030`, dynamic range `D007`, clarity `D032`, WB shift
 `D00B`/`D00C`. Sharpness and plain colour-chrome have no documented Wi-Fi code — enumerate them

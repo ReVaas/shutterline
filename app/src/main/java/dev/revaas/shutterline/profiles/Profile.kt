@@ -20,6 +20,7 @@ data class Profile(
         return if (v != null && setting.isValid(v)) v else when (setting) {
             is EnumSetting -> setting.default
             is RangeSetting -> setting.defaultValue
+            is RawSetting -> 0
         }
     }
 

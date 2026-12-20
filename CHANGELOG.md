@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.16] - 2026-12-20
+
+- Start covering the exposure controls: add shutter speed and aperture to the settings the app
+  reads from the camera (shown as raw values for now, until their encoding is mapped). ISO and
+  exposure compensation were already covered.
+
 ## [0.8.15] - 2026-12-20
 
 - Add a write test: Shutterline can now change a setting on the camera (toggles film simulation

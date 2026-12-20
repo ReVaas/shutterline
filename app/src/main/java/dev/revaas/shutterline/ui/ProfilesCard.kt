@@ -39,6 +39,7 @@ import dev.revaas.shutterline.profiles.Profile
 import dev.revaas.shutterline.profiles.ProfileAi
 import dev.revaas.shutterline.profiles.ProfileStore
 import dev.revaas.shutterline.profiles.RangeSetting
+import dev.revaas.shutterline.profiles.RawSetting
 import kotlinx.coroutines.launch
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -161,6 +162,11 @@ private fun ProfileEditorDialog(initial: Profile, onSave: (Profile) -> Unit, onD
                     when (setting) {
                         is EnumSetting -> EnumRow(setting, current) { values = values + (setting.id to it) }
                         is RangeSetting -> RangeRow(setting, current) { values = values + (setting.id to it) }
+                        // Not editable yet: shown read-only until its value encoding is mapped.
+                        is RawSetting -> Text(
+                            "${setting.label}: ${setting.describe(current)}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
