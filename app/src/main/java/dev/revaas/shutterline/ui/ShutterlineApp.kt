@@ -119,6 +119,7 @@ private fun TestingTab(controller: CameraController) {
     val status by controller.status.collectAsState()
     val ready = (status as? Status.Session)?.state is SessionState.Ready
     val dumpStatus by controller.dumpStatus.collectAsState()
+    val writeTest by controller.writeTest.collectAsState()
 
     Text("Diagnostics. Results can be sent to For Claude.", style = MaterialTheme.typography.bodySmall)
 
@@ -138,6 +139,18 @@ private fun TestingTab(controller: CameraController) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = ready, onClick = { controller.dumpCameraSettings() }) { Text("Dump settings to For Claude") }
                 if (dumpStatus != null) TextButton(onClick = { controller.clearDumpStatus() }) { Text("Clear") }
+            }
+        }
+    }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Write test", style = MaterialTheme.typography.titleMedium)
+            Text("Checks that Shutterline can change a setting on the camera: it toggles the film simulation (Provia ↔ Velvia) and reads it back. This changes the camera's film simulation.", style = MaterialTheme.typography.bodySmall)
+            writeTest?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = ready, onClick = { controller.writeTestSetting() }) { Text("Write a test setting") }
+                if (writeTest != null) TextButton(onClick = { controller.clearWriteTest() }) { Text("Clear") }
             }
         }
     }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.15] - 2026-12-20
+
+- Add a write test: Shutterline can now change a setting on the camera (toggles film simulation
+  and reads it back) — first proof of writing settings, the basis for applying profiles.
+- Stop the full-remote attempt from stalling the settings read: it is now time-bounded and
+  best-effort, since the X-T50 ignores InitiateOpenCapture (the recipe stays unavailable for now).
+
 ## [0.8.14] - 2026-12-19
 
 - Complete the full-remote handshake: after switching to remote mode, send InitiateOpenCapture
