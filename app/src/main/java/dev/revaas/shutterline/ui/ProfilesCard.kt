@@ -74,20 +74,20 @@ fun ProfilesCard(controller: dev.revaas.shutterline.CameraController) {
                 is dev.revaas.shutterline.LiveRead.Failed -> Text("Couldn't read: ${lr.reason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 is dev.revaas.shutterline.LiveRead.Done -> {
                     Text("Current camera settings", style = MaterialTheme.typography.labelLarge)
-                    if (lr.decoded.isEmpty()) {
+                    if (lr.lines.isEmpty()) {
                         Text("No settings could be read.", style = MaterialTheme.typography.bodySmall)
                     } else {
-                        CameraSettings.all.forEach { s ->
-                            val v = lr.decoded[s.id]
-                            if (v != null) {
-                                Text("${s.label}: ${s.describe(v)}", style = MaterialTheme.typography.bodySmall)
-                            }
+                        lr.lines.forEach { line ->
+                            Text(
+                                "${line.label}: ${line.value}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (line.mapped) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                            )
                         }
                     }
-                    if (lr.notMapped > 0) {
+                    if (lr.unavailable > 0) {
                         Text(
-                            "${lr.notMapped} more setting(s) reported but not labelled yet. The film recipe " +
-                                "(grain, tone, colour, sharpness…) isn't sent over Wi-Fi on this camera.",
+                            "The film recipe (grain, tone, colour, sharpness…) isn't sent over Wi-Fi on this camera.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline,
                         )

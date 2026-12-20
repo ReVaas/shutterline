@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.23] - 2026-12-20
+
+- The current-settings read now also shows settings it can't label yet (e.g. white balance) with
+  their raw value, greyed out, so their meaning can be worked out by changing them on the camera.
+
 ## [0.8.22] - 2026-12-20
 
 - "Read current settings from camera" (in Setting profiles) now lists each setting and its value

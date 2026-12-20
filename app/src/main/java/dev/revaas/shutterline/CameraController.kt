@@ -162,9 +162,16 @@ class CameraController(private val app: Context) {
                 ptp.open()
                 _liveRead.value = LiveRead.Reading
                 val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
-                val notMapped = reading.entries.count { it.available && it.decoded == null }
-                ConnectionLog.add("read ${reading.decoded.size} settings from the camera ($notMapped more reported but not yet mapped)")
-                _liveRead.value = LiveRead.Done(reading.decoded, notMapped)
+                val lines = reading.entries.filter { it.available }.map { e ->
+                    LiveRead.Line(
+                        label = e.setting.label,
+                        value = e.decoded?.let { e.setting.describe(it) } ?: "${e.hex} (not labelled yet)",
+                        mapped = e.decoded != null,
+                    )
+                }
+                val unavailable = reading.entries.count { !it.available }
+                ConnectionLog.add("read ${reading.decoded.size} settings from the camera (${lines.size - reading.decoded.size} reported but not labelled)")
+                _liveRead.value = LiveRead.Done(reading.decoded, lines, unavailable)
             } catch (e: Exception) {
                 ConnectionLog.add("read live settings failed: ${e.message}")
                 _liveRead.value = LiveRead.Failed(e.message ?: e.javaClass.simpleName)
@@ -348,6 +355,9 @@ sealed interface LiveRead {
     data object Idle : LiveRead
     data object Connecting : LiveRead
     data object Reading : LiveRead
-    data class Done(val decoded: Map<String, Int>, val notMapped: Int) : LiveRead
+    data class Done(val decoded: Map<String, Int>, val lines: List<Line>, val unavailable: Int) : LiveRead
     data class Failed(val reason: String) : LiveRead
+
+    /** One line for the current-settings display: a label, its value, and whether it's labelled. */
+    data class Line(val label: String, val value: String, val mapped: Boolean)
 }
