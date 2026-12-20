@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.22] - 2026-12-20
+
+- "Read current settings from camera" (in Setting profiles) now lists each setting and its value
+  on screen — film simulation, white balance, ISO, aperture, shutter speed, exposure compensation
+  — instead of just a count. This is where you can see the camera's live settings in the app.
+
 ## [0.8.21] - 2026-12-20
 
 - Show shutter speed in normal form (e.g. 1/2, 1/125, 2") instead of a raw number.
