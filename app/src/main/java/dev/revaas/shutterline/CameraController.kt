@@ -114,7 +114,7 @@ class CameraController(private val app: Context) {
             ConnectionLog.onChange("scan", if (found == null) "camera not found yet (still looking)" else "camera found")
             return found?.device
         } catch (e: Exception) {
-            ConnectionLog.add("scan error: ${e.message}")
+            ConnectionLog.onChange("scanError", "scan error: ${e.message}")
             delay(5_000)
             return null
         } finally {
@@ -309,7 +309,19 @@ class CameraController(private val app: Context) {
                     "Write not applied: asked for ${setting.describe(target)}, camera still reports ${setting.describe(after)}."
                 }
                 ConnectionLog.add("write test: $msg")
-                _writeTest.value = msg
+                val report = buildString {
+                    appendLine("Shutterline ${BuildConfig.VERSION_NAME} write test")
+                    appendLine("firmware ${(session.value?.state?.value as? SessionState.Ready)?.info?.firmware}")
+                    appendLine(msg)
+                    appendLine("film simulation ${setting.ptpCode.let { "0x%04X".format(it) }}: before=$before, asked=$target, after=$after")
+                    appendLine()
+                    appendLine("== Connection log (recent) ==")
+                    for (line in ConnectionLog.lines.value.takeLast(40)) appendLine(line)
+                }
+                val file = dev.revaas.shutterline.report.ForClaude.writeReport(
+                    app, dev.revaas.shutterline.report.ForClaude.reportName("test", "write"), report,
+                )
+                _writeTest.value = "$msg\n${dev.revaas.shutterline.report.ForClaude.send(app, file)}"
             } catch (e: Exception) {
                 ConnectionLog.add("write test failed: ${e.message}")
                 _writeTest.value = "Failed: ${e.message}"
