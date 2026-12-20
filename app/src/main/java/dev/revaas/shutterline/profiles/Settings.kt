@@ -125,9 +125,22 @@ object CameraSettings {
     )
 
     // Core exposure controls, read from the event list in full remote mode. Aperture is the
-    // standard FNumber (0x5007), reported as the f-number times 100. Shutter speed (0xD240) has a
-    // coded value that isn't mapped yet, so it reads as raw for now.
-    val shutterSpeed = RawSetting("shutterSpeed", "Shutter speed", "Exposure", 0xD240)
+    // standard FNumber (0x5007), reported as the f-number times 100. Shutter speed (0xD240) is a
+    // 32-bit value whose low 31 bits are the exposure time in microseconds (the top bit is a flag
+    // for a normal, i.e. non-bulb, exposure): e.g. 0x8007A120 -> 500000 us -> 1/2 s.
+    val shutterSpeed = RawSetting("shutterSpeed", "Shutter speed", "Exposure", 0xD240) { raw ->
+        val micros = raw.toLong() and 0x7FFFFFFFL
+        if (micros <= 0L) {
+            "%d (0x%X)".format(raw, raw)
+        } else {
+            val seconds = micros / 1_000_000.0
+            when {
+                seconds >= 1.0 && seconds % 1.0 == 0.0 -> "%d\"".format(seconds.toLong())
+                seconds >= 1.0 -> "%.1f\"".format(seconds)
+                else -> "1/%d".format(Math.round(1.0 / seconds))
+            }
+        }
+    }
     val aperture = RawSetting("aperture", "Aperture", "Exposure", 0x5007) { "f/%.1f".format(it / 100.0) }
 
     /** Every setting, in display order. */

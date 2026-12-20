@@ -191,8 +191,9 @@ are being worked out from captures.
 
 **Property codes (libfuji / gphoto2, both checked):** film simulation `D001`, white balance
 `5005`, exposure compensation `5010`, **ISO `D02A`** (ExposureIndex, *not* the standard `500F`),
-**shutter speed `D240`** (coded value, e.g. `0x8007A120`, not mapped yet) and **aperture `5007`**
-(standard FNumber = f-number × 100, e.g. `560` = f/5.6) — not `D219`/`D218`, which read empty,
+**shutter speed `D240`** (low 31 bits = exposure time in microseconds, top bit flags a normal
+non-bulb exposure; e.g. `0x8007A120` → 500000 µs → 1/2 s) and **aperture `5007`** (standard
+FNumber = f-number × 100, e.g. `560` = f/5.6) — not `D219`/`D218`, which read empty,
 highlight tone `D320`, shadow tone `D321`, colour/saturation `D008`, noise reduction `D01C`,
 grain `D023`, colour chrome FX blue `D030`, dynamic range `D007`, clarity `D032`, WB shift
 `D00B`/`D00C`. Sharpness and plain colour-chrome have no documented Wi-Fi code — enumerate them

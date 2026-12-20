@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.21] - 2026-12-20
+
+- Show shutter speed in normal form (e.g. 1/2, 1/125, 2") instead of a raw number.
+
 ## [0.8.20] - 2026-12-20
 
 - Now that the camera reaches full remote mode, read shutter speed and aperture from the correct
