@@ -295,17 +295,19 @@ class CameraSession(
     ): WifiCredentials {
         val client = gatt ?: throw GattException("not connected")
 
-        // The Wi-Fi may already be on (e.g. a previous action left it up). In that case the
-        // camera sends no fresh "up" notification, so check the state first and only ask it to
-        // start when it isn't up yet.
-        if (apAlreadyUp(client)) {
-            ConnectionLog.add("camera Wi-Fi is already on")
+        // Always tell the camera which function to launch, even if its Wi-Fi is already up:
+        // otherwise it stays in whatever mode it was last started in (e.g. limited image transfer
+        // rather than remote shooting), and the PTP session is stuck in that limited state.
+        val alreadyUp = apAlreadyUp(client)
+        ConnectionLog.add(if (alreadyUp) "camera Wi-Fi already on; selecting mode" else "asking the camera to start Wi-Fi")
+        client.write(
+            FujiGatt.SVC_CONTROL, FujiGatt.CHR_FUNCTION_LAUNCH,
+            FujiPackets.functionLaunch(functionCode),
+        )
+        if (alreadyUp) {
+            // Give the mode switch a moment; the AP stays up, so there is no "up" notification.
+            delay(1_500)
         } else {
-            ConnectionLog.add("asking the camera to start Wi-Fi")
-            client.write(
-                FujiGatt.SVC_CONTROL, FujiGatt.CHR_FUNCTION_LAUNCH,
-                FujiPackets.functionLaunch(functionCode),
-            )
             // Wait for it to come up, watching both notifications and the readable state.
             val cameUp = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
                 while (true) {
