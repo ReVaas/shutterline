@@ -130,11 +130,15 @@ registers as a remote, the same step XApp performs:
    means "waiting for the user to accept" (on our BLE-launched link the camera usually grants
    access immediately, so this passes without a prompt).
 2. Read `DF25` (RemoteGetObjectVersion) — best effort.
-3. The modern XApp wireless handshake (what the X-T50 needs — mode `5` alone leaves it in a
-   limited state, `DF00` stays `18` = `FUJI_LIMITED_IMG_TRANSMISSION`, and the recipe/look
-   settings stay hidden): **SetDevicePropValue(`DF00`, u16 `6`)** (CameraState → remote access),
-   **SetDevicePropValue(`DF01`, u16 `22`)** (ClientState → `REMOTE_LIVE_VIEW_XAPP`), then **read
-   `DF2A` and write the same value back** (a handshake ack).
+3. The modern XApp wireless handshake (what the X-T50 needs — mode `5` alone, or jumping straight
+   to live view, leaves it in a limited state, `DF00` stays `18` = `FUJI_LIMITED_IMG_TRANSMISSION`,
+   and the recipe/look settings stay hidden). The app first enters **gallery** mode, then
+   **switches** to live view, and it is that switch that promotes `DF00` to remote access:
+   a. **SetDevicePropValue(`DF01`, u16 `20`)** (ClientState → `REMOTE_IMG_VIEW_XAPP`, the gallery),
+      then **read `DF28` and write it back** (RemotePhotoViewExVersion ack).
+   b. **SetDevicePropValue(`DF00`, u16 `6`)** (CameraState → remote access),
+      **SetDevicePropValue(`DF01`, u16 `22`)** (ClientState → `REMOTE_LIVE_VIEW_XAPP`), then
+      **read `DF2A` and write it back**.
 4. Optionally read `DF24` then SetDevicePropValue(`DF24`, u32 `0x0002000C`).
 5. **InitiateOpenCapture** (`0x101C`, params `0, 0`): tells the camera to open its remote-mode
    sockets. Then connect the **event channel** — a second plain TCP socket to `192.168.0.1:55741`
