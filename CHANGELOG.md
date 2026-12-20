@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.19] - 2026-12-20
+
+- Always ask the camera for remote-shooting mode when starting Wi-Fi, even if its Wi-Fi is
+  already on. Before, a camera whose Wi-Fi was already up was reused in whatever mode it was last
+  in (often a limited image-transfer mode), which kept the settings read stuck in that state.
+
 ## [0.8.18] - 2026-12-20
 
 - Full-remote entry now follows the modern app's real sequence: enter the camera's gallery mode
