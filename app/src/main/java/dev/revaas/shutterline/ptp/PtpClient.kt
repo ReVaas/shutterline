@@ -110,20 +110,18 @@ class PtpClient(
         if (entered.isSuccess) {
             runCatching { getPropValue(dpcRemoteVersion) }
             runCatching { setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion)) }
-            // InitiateOpenCapture tells the camera to open its remote-mode sockets; it then
-            // expects the client to connect the event channel. Only once that is done does the
-            // camera leave the limited state and expose the recipe and the look settings.
+            // Try to reach full remote (needed for the recipe and the look settings): connect the
+            // event channel, then InitiateOpenCapture. Best-effort and time-bounded — the X-T50
+            // may ignore this, and we must not stall the settings read waiting on a reply.
+            runCatching { openEventChannel() }
+            val prevTimeout = runCatching { socket?.soTimeout ?: 12_000 }.getOrDefault(12_000)
+            runCatching { socket?.soTimeout = 4_000 }
             val capture = runCatching {
                 val resp = sendCommandExpectResponse(PtpPackets.OP_INITIATE_OPEN_CAPTURE, nextTid(), intArrayOf(0, 0))
-                if (PtpPackets.code(resp) != PtpPackets.RC_OK) {
-                    throw PtpException("InitiateOpenCapture failed (0x%04x)".format(PtpPackets.code(resp)))
-                }
+                if (PtpPackets.code(resp) != PtpPackets.RC_OK) throw PtpException("response 0x%04x".format(PtpPackets.code(resp)))
             }
-            if (capture.isFailure) ConnectionLog.add("camera PTP: open capture failed: ${capture.exceptionOrNull()?.message}")
-            runCatching { refreshEvents() }
-            delay(50)
-            runCatching { openEventChannel() }
-            delay(200)
+            runCatching { socket?.soTimeout = prevTimeout }
+            if (capture.isFailure) ConnectionLog.add("camera PTP: open capture not available (${capture.exceptionOrNull()?.message})")
             runCatching { refreshEvents() }
             ConnectionLog.add("camera PTP: entered remote mode (state=${liveValues[dpcCameraState]})")
         } else {

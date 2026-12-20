@@ -267,6 +267,62 @@ class CameraController(private val app: Context) {
 
     fun clearDumpStatus() { _dumpStatus.value = null }
 
+    // ---- Diagnostics: write a setting to the camera and read it back ------------
+
+    private val _writeTest = MutableStateFlow<String?>(null)
+    val writeTest: StateFlow<String?> = _writeTest
+    private val writeTestRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Proof of the write path: toggles the camera's film simulation (Provia <-> Velvia) over
+     * Wi-Fi and reads it back to confirm the camera accepted the change. Film simulation is one
+     * of the settings the camera exposes in the current mode, so it is a safe, reversible test.
+     */
+    fun writeTestSetting() {
+        if (!writeTestRunning.compareAndSet(false, true)) return
+        scope.launch {
+            val s = session.value
+            if (s == null || s.state.value !is SessionState.Ready) {
+                _writeTest.value = "Connect the camera over Bluetooth first"
+                writeTestRunning.set(false)
+                return@launch
+            }
+            val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
+            var ptp: dev.revaas.shutterline.ptp.PtpClient? = null
+            try {
+                _writeTest.value = "Connecting over Wi-Fi…"
+                val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
+                val network = joiner.join(creds.ssid, creds.passphrase)
+                ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
+                ptp.open()
+                val setting = dev.revaas.shutterline.profiles.CameraSettings.filmSimulation
+                val before = dev.revaas.shutterline.ptp.PtpPackets.readUInt(ptp.getPropValue(setting.ptpCode))
+                val target = if (before == 1) 2 else 1 // toggle Provia <-> Velvia
+                _writeTest.value = "Setting film simulation to ${setting.describe(target)}…"
+                ptp.setPropValue(setting.ptpCode, dev.revaas.shutterline.ptp.PtpPackets.valueBytes16(target))
+                kotlinx.coroutines.delay(400)
+                val after = dev.revaas.shutterline.ptp.PtpPackets.readUInt(ptp.getPropValue(setting.ptpCode))
+                val ok = after == target
+                val msg = if (ok) {
+                    "Write OK: film simulation is now ${setting.describe(after)} (was ${setting.describe(before)})."
+                } else {
+                    "Write not applied: asked for ${setting.describe(target)}, camera still reports ${setting.describe(after)}."
+                }
+                ConnectionLog.add("write test: $msg")
+                _writeTest.value = msg
+            } catch (e: Exception) {
+                ConnectionLog.add("write test failed: ${e.message}")
+                _writeTest.value = "Failed: ${e.message}"
+            } finally {
+                runCatching { ptp?.close() }
+                joiner.release()
+                writeTestRunning.set(false)
+            }
+        }
+    }
+
+    fun clearWriteTest() { _writeTest.value = null }
+
     fun takePhoto() = scope.launch { runCatching { session.value?.takePhoto() } }
     fun halfPress(down: Boolean) = scope.launch {
         runCatching {
