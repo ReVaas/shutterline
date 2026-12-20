@@ -161,9 +161,18 @@ keeps a stall from breaking the whole session.**
 **Bulk current values:** GetDevicePropValue(`D212`) returns a u16 count then that many
 `{u16 code, u32 value}` records. It is a **change queue, not a snapshot**: the first read after
 the session opens carries the full current state, and each later read carries only what has
-changed since, so accumulate the reads into one map. On the X-T50 it carries only housekeeping
-(CameraState `DF00`, SelectedImgsMode `D220`, `DF41`), not the look settings. Auto ISO (`D02A`)
-reads as `0xFFFFFFFF`.
+changed since, so accumulate the reads into one map. In the **limited** state it carries only
+housekeeping (CameraState `DF00`, SelectedImgsMode `D220`, `DF41`). Once in **full remote**
+(`DF00` = 6, reached only after the gallery→live-view sequence AND asking for RemoteShooting mode
+on every Wi-Fi start — see below), it carries ~27 entries with the live exposure state: film
+simulation `D001`, white balance `5005` (remote WB uses `0x800x` codes), ISO `D02A` (real value,
+e.g. 2000), aperture `5007`, shutter speed `D240`, exposure program `500E`, focus mode `500A`,
+metering `D17C`, and more. The look recipe is still absent even here — it is JPEG-only.
+
+**Reaching full remote needs the mode-select on every Wi-Fi start.** If the camera's Wi-Fi is
+already up and we reuse it without re-sending the BLE function-launch for RemoteShooting, the
+camera stays in its previous (limited image-transfer) mode and `DF00` never leaves 18. Always
+send the function-launch for the wanted mode, even when the access point is already up.
 
 **The recipe blob (`D185`, "RawConvProfile").** The X-T50 does not expose the look settings as
 individual properties (grain, tone, colour, sharpness, NR, clarity, colour chrome, WB shift,
@@ -182,7 +191,8 @@ are being worked out from captures.
 
 **Property codes (libfuji / gphoto2, both checked):** film simulation `D001`, white balance
 `5005`, exposure compensation `5010`, **ISO `D02A`** (ExposureIndex, *not* the standard `500F`),
-shutter speed `D219`, aperture `D218` (raw encodings not mapped yet),
+**shutter speed `D240`** (coded value, e.g. `0x8007A120`, not mapped yet) and **aperture `5007`**
+(standard FNumber = f-number × 100, e.g. `560` = f/5.6) — not `D219`/`D218`, which read empty,
 highlight tone `D320`, shadow tone `D321`, colour/saturation `D008`, noise reduction `D01C`,
 grain `D023`, colour chrome FX blue `D030`, dynamic range `D007`, clarity `D032`, WB shift
 `D00B`/`D00C`. Sharpness and plain colour-chrome have no documented Wi-Fi code — enumerate them

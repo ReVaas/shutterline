@@ -57,9 +57,11 @@ data class RawSetting(
     override val label: String,
     override val group: String,
     override val ptpCode: Int,
+    /** Optional friendly formatter for the raw value; defaults to decimal + hex. */
+    val format: ((Int) -> String)? = null,
 ) : Setting {
     override fun isValid(value: Int) = true
-    override fun describe(value: Int) = "%d (0x%X)".format(value, value)
+    override fun describe(value: Int) = format?.invoke(value) ?: "%d (0x%X)".format(value, value)
 }
 
 object CameraSettings {
@@ -122,10 +124,11 @@ object CameraSettings {
             1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800).map { Option(it, "$it") }),
     )
 
-    // Core exposure controls. Fujifilm's own codes (ShutterSpeed 0xD219, Aperture 0xD218); their
-    // value encoding isn't mapped yet, so they read as raw for now.
-    val shutterSpeed = RawSetting("shutterSpeed", "Shutter speed", "Exposure", 0xD219)
-    val aperture = RawSetting("aperture", "Aperture", "Exposure", 0xD218)
+    // Core exposure controls, read from the event list in full remote mode. Aperture is the
+    // standard FNumber (0x5007), reported as the f-number times 100. Shutter speed (0xD240) has a
+    // coded value that isn't mapped yet, so it reads as raw for now.
+    val shutterSpeed = RawSetting("shutterSpeed", "Shutter speed", "Exposure", 0xD240)
+    val aperture = RawSetting("aperture", "Aperture", "Exposure", 0x5007) { "f/%.1f".format(it / 100.0) }
 
     /** Every setting, in display order. */
     val all: List<Setting> = listOf(

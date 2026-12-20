@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.20] - 2026-12-20
+
+- Now that the camera reaches full remote mode, read shutter speed and aperture from the correct
+  properties (aperture shows as an f-number; shutter speed is raw for now). The exposure settings
+  — film simulation, white balance, ISO, aperture, shutter speed and more — now read live.
+
 ## [0.8.19] - 2026-12-20
 
 - Always ask the camera for remote-shooting mode when starting Wi-Fi, even if its Wi-Fi is
