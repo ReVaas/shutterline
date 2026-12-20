@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.17] - 2026-12-20
+
+- The write test now sends its result to For Claude (like the settings dump), so the outcome is
+  captured reliably. Stop repeated "Bluetooth is off" scan errors from flooding the log.
+
 ## [0.8.16] - 2026-12-20
 
 - Start covering the exposure controls: add shutter speed and aperture to the settings the app
