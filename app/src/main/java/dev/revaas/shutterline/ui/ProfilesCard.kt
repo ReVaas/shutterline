@@ -73,7 +73,25 @@ fun ProfilesCard(controller: dev.revaas.shutterline.CameraController) {
                 is dev.revaas.shutterline.LiveRead.Reading -> Text("Reading settings…", style = MaterialTheme.typography.bodySmall)
                 is dev.revaas.shutterline.LiveRead.Failed -> Text("Couldn't read: ${lr.reason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 is dev.revaas.shutterline.LiveRead.Done -> {
-                    Text("Read ${lr.decoded.size} settings from the camera." + if (lr.notMapped > 0) " (${lr.notMapped} more reported but not mapped yet.)" else "", style = MaterialTheme.typography.bodySmall)
+                    Text("Current camera settings", style = MaterialTheme.typography.labelLarge)
+                    if (lr.decoded.isEmpty()) {
+                        Text("No settings could be read.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        CameraSettings.all.forEach { s ->
+                            val v = lr.decoded[s.id]
+                            if (v != null) {
+                                Text("${s.label}: ${s.describe(v)}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    if (lr.notMapped > 0) {
+                        Text(
+                            "${lr.notMapped} more setting(s) reported but not labelled yet. The film recipe " +
+                                "(grain, tone, colour, sharpness…) isn't sent over Wi-Fi on this camera.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline,
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
                             scope.launch { store.add(Profile.new("From camera").copy(values = CameraSettings.defaults() + lr.decoded)) }
