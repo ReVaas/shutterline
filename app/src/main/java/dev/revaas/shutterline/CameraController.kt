@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Overall connection status shown in the UI and the notification. */
@@ -342,6 +344,119 @@ class CameraController(private val app: Context) {
 
     fun clearWriteTest() { _writeTest.value = null }
 
+    // ---- Live control: a persistent Wi-Fi/PTP session for reading and changing settings --------
+
+    private var liveClient: dev.revaas.shutterline.ptp.PtpClient? = null
+    private var liveJoiner: dev.revaas.shutterline.wifi.WifiJoiner? = null
+    private val liveMutex = Mutex()
+    private var liveHeartbeat: Job? = null
+    private val _live = MutableStateFlow<LiveSession>(LiveSession.Idle)
+    val live: StateFlow<LiveSession> = _live
+
+    /** Opens the Wi-Fi/PTP session once and keeps it open, so settings can be read and changed. */
+    fun openLive() {
+        if (_live.value == LiveSession.Connecting) return
+        scope.launch {
+            val s = session.value
+            if (s == null || s.state.value !is SessionState.Ready) {
+                _live.value = LiveSession.Failed("Connect the camera over Bluetooth first")
+                return@launch
+            }
+            _live.value = LiveSession.Connecting
+            val connected = liveMutex.withLock {
+                try {
+                    val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
+                    val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
+                    val network = joiner.join(creds.ssid, creds.passphrase)
+                    val ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
+                    ptp.open()
+                    liveClient = ptp
+                    liveJoiner = joiner
+                    _live.value = buildLive(ptp)
+                    true
+                } catch (e: Exception) {
+                    ConnectionLog.add("live control failed: ${e.message}")
+                    cleanupLive()
+                    _live.value = LiveSession.Failed(e.message ?: e.javaClass.simpleName)
+                    false
+                }
+            }
+            if (connected) startLiveHeartbeat()
+        }
+    }
+
+    /** Re-reads the camera on a timer so the session stays alive and the display stays current. */
+    private fun startLiveHeartbeat() {
+        liveHeartbeat?.cancel()
+        liveHeartbeat = scope.launch {
+            while (true) {
+                delay(10_000)
+                val alive = liveMutex.withLock {
+                    val p = liveClient ?: return@withLock false
+                    try {
+                        if (_live.value is LiveSession.Ready) _live.value = buildLive(p)
+                        true
+                    } catch (e: Exception) {
+                        ConnectionLog.add("live control lost: ${e.message}")
+                        cleanupLive()
+                        _live.value = LiveSession.Failed("Lost the connection to the camera.")
+                        false
+                    }
+                }
+                if (!alive) break
+            }
+        }
+    }
+
+    fun refreshLive() = scope.launch {
+        liveMutex.withLock {
+            val p = liveClient ?: return@withLock
+            runCatching { _live.value = buildLive(p) }
+        }
+    }
+
+    /** Changes one setting on the camera over the open session, then re-reads to confirm. */
+    fun writeLive(settingId: String, value: Int) = scope.launch {
+        liveMutex.withLock {
+            val p = liveClient ?: return@withLock
+            val setting = dev.revaas.shutterline.profiles.CameraSettings.byId[settingId] ?: return@withLock
+            (_live.value as? LiveSession.Ready)?.let { _live.value = it.copy(busy = true) }
+            try {
+                p.setPropValue(setting.ptpCode, dev.revaas.shutterline.ptp.PtpPackets.valueBytes16(value))
+                delay(300)
+                _live.value = buildLive(p)
+            } catch (e: Exception) {
+                ConnectionLog.add("live change failed: ${e.message}")
+                runCatching { _live.value = buildLive(p) }
+            }
+        }
+    }
+
+    fun closeLive() {
+        liveHeartbeat?.cancel()
+        liveHeartbeat = null
+        scope.launch { liveMutex.withLock { cleanupLive(); _live.value = LiveSession.Idle } }
+    }
+
+    private suspend fun buildLive(p: dev.revaas.shutterline.ptp.PtpClient): LiveSession.Ready {
+        val reading = dev.revaas.shutterline.ptp.LiveSettings.read(p)
+        val lines = reading.entries.filter { it.available }.map { e ->
+            LiveRead.Line(
+                label = e.setting.label,
+                value = e.decoded?.let { e.setting.describe(it) } ?: "${e.hex} (not labelled yet)",
+                mapped = e.decoded != null,
+            )
+        }
+        return LiveSession.Ready(lines, reading.decoded)
+    }
+
+    private fun cleanupLive() {
+        runCatching { liveClient?.close() }
+        liveJoiner?.release()
+        liveClient = null
+        liveJoiner = null
+    }
+
     fun takePhoto() = scope.launch { runCatching { session.value?.takePhoto() } }
     fun halfPress(down: Boolean) = scope.launch {
         runCatching {
@@ -360,4 +475,16 @@ sealed interface LiveRead {
 
     /** One line for the current-settings display: a label, its value, and whether it's labelled. */
     data class Line(val label: String, val value: String, val mapped: Boolean)
+}
+
+/** State of the persistent live-control session (kept-open Wi-Fi/PTP). */
+sealed interface LiveSession {
+    data object Idle : LiveSession
+    data object Connecting : LiveSession
+    data class Ready(
+        val lines: List<LiveRead.Line>,
+        val decoded: Map<String, Int>,
+        val busy: Boolean = false,
+    ) : LiveSession
+    data class Failed(val reason: String) : LiveSession
 }
