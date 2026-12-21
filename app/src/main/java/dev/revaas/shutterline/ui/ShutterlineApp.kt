@@ -23,6 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -131,6 +134,8 @@ private fun TestingTab(controller: CameraController) {
         }
     }
 
+    if (ready) LiveControlCard(controller)
+
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
@@ -156,6 +161,65 @@ private fun TestingTab(controller: CameraController) {
     }
 
     LogCard()
+}
+
+@Composable
+private fun LiveControlCard(controller: CameraController) {
+    val live by controller.live.collectAsState()
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Live control", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Keeps the Wi-Fi connection open so you can see and change settings without " +
+                    "reconnecting each time.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            when (val l = live) {
+                dev.revaas.shutterline.LiveSession.Idle ->
+                    Button(onClick = { controller.openLive() }) { Text("Start live control") }
+                dev.revaas.shutterline.LiveSession.Connecting ->
+                    Text("Connecting over Wi-Fi… approve the prompt if it appears.", style = MaterialTheme.typography.bodySmall)
+                is dev.revaas.shutterline.LiveSession.Failed -> {
+                    Text("Couldn't connect: ${l.reason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Button(onClick = { controller.openLive() }) { Text("Try again") }
+                }
+                is dev.revaas.shutterline.LiveSession.Ready -> {
+                    val filmSim = dev.revaas.shutterline.profiles.CameraSettings.filmSimulation
+                    val current = l.decoded[filmSim.id]
+                    var expanded by remember { mutableStateOf(false) }
+                    Text("Change film simulation", style = MaterialTheme.typography.labelLarge)
+                    Box {
+                        OutlinedButton(onClick = { expanded = true }, enabled = !l.busy) {
+                            Text(current?.let { filmSim.describe(it) } ?: "Choose…")
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            filmSim.options.forEach { opt ->
+                                DropdownMenuItem(
+                                    text = { Text(opt.label) },
+                                    onClick = { expanded = false; controller.writeLive(filmSim.id, opt.code) },
+                                )
+                            }
+                        }
+                    }
+                    if (l.busy) Text("Applying…", style = MaterialTheme.typography.bodySmall)
+
+                    HorizontalDivider()
+                    Text("Current settings", style = MaterialTheme.typography.labelLarge)
+                    l.lines.forEach { line ->
+                        Text(
+                            "${line.label}: ${line.value}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (line.mapped) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { controller.refreshLive() }) { Text("Refresh") }
+                        TextButton(onClick = { controller.closeLive() }) { Text("Disconnect") }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

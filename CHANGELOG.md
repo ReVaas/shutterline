@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.24] - 2026-12-21
+
+- New Live control (Testing tab): keeps the Wi-Fi connection to the camera open so you can see
+  the settings update live and change them without reconnecting each time. You can change the
+  film simulation from a dropdown and it applies on the camera immediately; more settings to
+  follow. The connection is kept alive with a periodic refresh and closed with Disconnect.
+
 ## [0.8.23] - 2026-12-20
 
 - The current-settings read now also shows settings it can't label yet (e.g. white balance) with
