@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.27] - 2026-12-22
+
+- Live control stays in the camera's live-view remote mode again. In plain remote mode the camera
+  accepted setting changes but ignored them (read-only); writing appears to need live-view mode.
+  The camera blanks its own screen in this mode — that is the camera's behaviour during remote
+  control, not something the app controls.
+
 ## [0.8.26] - 2026-12-22
 
 - Live control now confirms a change clearly ("Film simulation is now Velvia ✓") and records it
