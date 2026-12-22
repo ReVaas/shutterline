@@ -11,6 +11,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import dev.revaas.shutterline.ConnectionLog
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -103,17 +104,39 @@ class GattClient(private val context: Context, private val device: BluetoothDevi
         g.discoverServices()
     }
 
-    /** Connects and discovers services. */
-    suspend fun connect(timeoutMs: Long = 20_000) {
-        val done = CompletableDeferred<Unit>()
-        connectResult = done
-        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-            ?: throw GattException("connectGatt returned null")
-        try {
-            withTimeout(timeoutMs) { done.await() }
-        } finally {
-            connectResult = null
+    /**
+     * Connects and discovers services. Transient BLE connect failures (e.g. status 133/147,
+     * common on Android) are retried in place: a fresh GATT connection is cheaper and far faster
+     * than failing the whole session and rescanning for the camera. A failed GATT must be closed
+     * before the next attempt, or the next connectGatt tends to fail too.
+     */
+    suspend fun connect(timeoutMs: Long = 20_000, attempts: Int = 3) {
+        var last: Exception? = null
+        for (attempt in 1..attempts) {
+            val done = CompletableDeferred<Unit>()
+            connectResult = done
+            discoveryStarted = false
+            val g = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+                ?: throw GattException("connectGatt returned null")
+            gatt = g
+            try {
+                withTimeout(timeoutMs) { done.await() }
+                return
+            } catch (e: Exception) {
+                last = e
+                runCatching { g.disconnect() }
+                runCatching { g.close() }
+                gatt = null
+                _connected.value = false
+                if (attempt < attempts) {
+                    ConnectionLog.add("reconnecting to the camera (attempt ${attempt + 1})")
+                    delay(1_200)
+                }
+            } finally {
+                connectResult = null
+            }
         }
+        throw last ?: GattException("could not connect to the camera")
     }
 
     fun close() {

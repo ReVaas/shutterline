@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.28] - 2026-12-22
+
+- More reliable, faster connecting: retry transient Bluetooth connect failures (status 133/147)
+  in place with a fresh link instead of failing and rescanning for the camera, which was the slow
+  part. This targets the drop-and-retry churn seen in the logs.
+
 ## [0.8.27] - 2026-12-22
 
 - Live control stays in the camera's live-view remote mode again. In plain remote mode the camera
