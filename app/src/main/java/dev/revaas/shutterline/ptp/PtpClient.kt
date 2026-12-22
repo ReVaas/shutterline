@@ -50,6 +50,7 @@ class PtpClient(
     private val dpcGalleryExVersion = 0xDF28 // RemotePhotoViewExVersion: read + echoed in gallery setup
     private val fujiGalleryMode = 20        // ClientState: XApp image-view (gallery) mode
     private val fujiRemoteAccess = 6        // CameraState: full remote access
+    private val fujiRemoteMode = 5          // ClientState: plain remote (no live-view streaming)
     private val fujiLiveViewMode = 22       // ClientState: the modern XApp live-view remote mode
     private val fujiRemoteVersion = 0x2000C
 
@@ -124,19 +125,14 @@ class PtpClient(
         }
         if (entered.isSuccess) {
             runCatching { setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion)) }
-            // 3) Start the remote sockets: connect the event channel, then InitiateOpenCapture.
-            // Best-effort and time-bounded — the X-T50 may ignore it, and we must not stall the
-            // settings read waiting on a reply.
-            runCatching { openEventChannel() }
-            val prevTimeout = runCatching { socket?.soTimeout ?: 12_000 }.getOrDefault(12_000)
-            runCatching { socket?.soTimeout = 4_000 }
-            val capture = runCatching {
-                val resp = sendCommandExpectResponse(PtpPackets.OP_INITIATE_OPEN_CAPTURE, nextTid(), intArrayOf(0, 0))
-                if (PtpPackets.code(resp) != PtpPackets.RC_OK) throw PtpException("response 0x%04x".format(PtpPackets.code(resp)))
+            // 3) Leave live view, but stay in remote access. The live-view mode above promotes the
+            // camera to remote access (so settings become readable), but it also blanks the
+            // camera's own screen while it streams live view. Switching to plain remote mode (5)
+            // stops the streaming and restores the camera's screen; settings stay accessible.
+            runCatching {
+                setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiRemoteMode)) // DF01 -> remote, no live view
+                refreshEvents()
             }
-            runCatching { socket?.soTimeout = prevTimeout }
-            if (capture.isFailure) ConnectionLog.add("camera PTP: open capture not available (${capture.exceptionOrNull()?.message})")
-            runCatching { refreshEvents() }
             ConnectionLog.add("camera PTP: entered remote mode (state=${liveValues[dpcCameraState]})")
         } else {
             ConnectionLog.add("camera PTP: could not enter remote mode: ${entered.exceptionOrNull()?.message}")

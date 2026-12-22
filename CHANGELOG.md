@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.25] - 2026-12-22
+
+- Keep the camera's own screen on during Live control. Reaching remote access briefly used the
+  camera's live-view mode, which blanks its screen; the app now switches to plain remote mode
+  straight after, so the camera screen stays usable while settings remain readable and writable.
+
 ## [0.8.24] - 2026-12-21
 
 - New Live control (Testing tab): keeps the Wi-Fi connection to the camera open so you can see
