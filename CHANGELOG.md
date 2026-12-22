@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.26] - 2026-12-22
+
+- Live control now confirms a change clearly ("Film simulation is now Velvia ✓") and records it
+  in the log, so you can tell a change applied even though the camera's own screen is locked
+  while connected. It also retries the first connection automatically, since the camera
+  sometimes refuses it right after switching modes.
+
 ## [0.8.25] - 2026-12-22
 
 - Keep the camera's own screen on during Live control. Reaching remote access briefly used the

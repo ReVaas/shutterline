@@ -364,22 +364,33 @@ class CameraController(private val app: Context) {
             }
             _live.value = LiveSession.Connecting
             val connected = liveMutex.withLock {
-                try {
+                var ok = false
+                // The camera sometimes refuses the first PTP connect right after the mode select
+                // (it re-initialises its Wi-Fi), so retry a couple of times before giving up.
+                for (attempt in 1..3) {
                     val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
-                    val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
-                    val network = joiner.join(creds.ssid, creds.passphrase)
-                    val ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
-                    ptp.open()
-                    liveClient = ptp
-                    liveJoiner = joiner
-                    _live.value = buildLive(ptp)
-                    true
-                } catch (e: Exception) {
-                    ConnectionLog.add("live control failed: ${e.message}")
-                    cleanupLive()
-                    _live.value = LiveSession.Failed(e.message ?: e.javaClass.simpleName)
-                    false
+                    try {
+                        val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
+                        val network = joiner.join(creds.ssid, creds.passphrase)
+                        val ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
+                        ptp.open()
+                        liveClient = ptp
+                        liveJoiner = joiner
+                        _live.value = buildLive(ptp)
+                        ok = true
+                        break
+                    } catch (e: Exception) {
+                        ConnectionLog.add("live control attempt $attempt failed: ${e.message}")
+                        runCatching { joiner.release() }
+                        if (attempt < 3) {
+                            delay(2_500)
+                        } else {
+                            cleanupLive()
+                            _live.value = LiveSession.Failed(e.message ?: e.javaClass.simpleName)
+                        }
+                    }
                 }
+                ok
             }
             if (connected) startLiveHeartbeat()
         }
@@ -421,13 +432,19 @@ class CameraController(private val app: Context) {
             val p = liveClient ?: return@withLock
             val setting = dev.revaas.shutterline.profiles.CameraSettings.byId[settingId] ?: return@withLock
             (_live.value as? LiveSession.Ready)?.let { _live.value = it.copy(busy = true) }
+            val target = setting.describe(value)
             try {
                 p.setPropValue(setting.ptpCode, dev.revaas.shutterline.ptp.PtpPackets.valueBytes16(value))
                 delay(300)
-                _live.value = buildLive(p)
+                val after = buildLive(p)
+                val confirmed = after.decoded[settingId] == value
+                val note = if (confirmed) "${setting.label} is now $target ✓"
+                    else "Asked for ${setting.label} $target; camera reports ${after.decoded[settingId]?.let { setting.describe(it) } ?: "no change"}"
+                ConnectionLog.add("live change: $note")
+                _live.value = after.copy(lastChange = note)
             } catch (e: Exception) {
                 ConnectionLog.add("live change failed: ${e.message}")
-                runCatching { _live.value = buildLive(p) }
+                runCatching { _live.value = buildLive(p).copy(lastChange = "Couldn't change ${setting.label}: ${e.message}") }
             }
         }
     }
@@ -485,6 +502,7 @@ sealed interface LiveSession {
         val lines: List<LiveRead.Line>,
         val decoded: Map<String, Int>,
         val busy: Boolean = false,
+        val lastChange: String? = null,
     ) : LiveSession
     data class Failed(val reason: String) : LiveSession
 }
