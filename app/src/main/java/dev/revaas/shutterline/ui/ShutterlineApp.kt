@@ -202,6 +202,7 @@ private fun LiveControlCard(controller: CameraController) {
                         }
                     }
                     if (l.busy) Text("Applying…", style = MaterialTheme.typography.bodySmall)
+                    l.lastChange?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
 
                     HorizontalDivider()
                     Text("Current settings", style = MaterialTheme.typography.labelLarge)
