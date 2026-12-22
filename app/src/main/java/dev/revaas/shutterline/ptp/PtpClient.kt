@@ -125,14 +125,10 @@ class PtpClient(
         }
         if (entered.isSuccess) {
             runCatching { setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion)) }
-            // 3) Leave live view, but stay in remote access. The live-view mode above promotes the
-            // camera to remote access (so settings become readable), but it also blanks the
-            // camera's own screen while it streams live view. Switching to plain remote mode (5)
-            // stops the streaming and restores the camera's screen; settings stay accessible.
-            runCatching {
-                setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiRemoteMode)) // DF01 -> remote, no live view
-                refreshEvents()
-            }
+            // Stay in live-view remote mode (22). Plain remote mode (5) kept the camera screen on
+            // but the camera then accepted SetDevicePropValue and ignored it (read-only); writes
+            // appear to need live-view mode. The camera blanks its own screen in this mode.
+            runCatching { refreshEvents() }
             ConnectionLog.add("camera PTP: entered remote mode (state=${liveValues[dpcCameraState]})")
         } else {
             ConnectionLog.add("camera PTP: could not enter remote mode: ${entered.exceptionOrNull()?.message}")
