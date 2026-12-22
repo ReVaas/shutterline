@@ -139,6 +139,9 @@ registers as a remote, the same step XApp performs:
    b. **SetDevicePropValue(`DF00`, u16 `6`)** (CameraState → remote access),
       **SetDevicePropValue(`DF01`, u16 `22`)** (ClientState → `REMOTE_LIVE_VIEW_XAPP`), then
       **read `DF2A` and write it back**.
+   c. Live-view mode blanks the camera's own screen (it streams live view to the client). To keep
+      the camera screen on while staying in remote access, immediately **SetDevicePropValue(`DF01`,
+      u16 `5`)** (`FUJI_REMOTE_MODE`, no live-view streaming); settings stay readable/writable.
 4. Optionally read `DF24` then SetDevicePropValue(`DF24`, u32 `0x0002000C`).
 5. **InitiateOpenCapture** (`0x101C`, params `0, 0`): tells the camera to open its remote-mode
    sockets. Then connect the **event channel** — a second plain TCP socket to `192.168.0.1:55741`
