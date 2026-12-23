@@ -111,9 +111,11 @@ class PtpClient(
         }
         if (!granted) ConnectionLog.add("camera PTP: proceeding without an explicit accept")
         val tAccept = since()
-        // (We used to read DF25/DF24 here to mirror the app, but the X-T50 does not answer them in
-        // its limited state and each read stalled to the socket timeout. They are unused on the way
-        // to remote mode — DF24 is set authoritatively below — so we skip them entirely.)
+        // (We used to read DF25/DF24 here to mirror the app. The X-T50 does not answer them in its
+        // limited state, so each read stalled to the socket timeout — ~16 s of dead wait. They are
+        // unused on the way to remote mode, so we skip them. But the camera genuinely needs a short
+        // while after the session opens before it will leave its limited state: rather than a fixed
+        // delay, we drive the promotion and poll the camera's state, waiting only as long as needed.)
 
         // 1) Enter the XApp gallery mode first — the camera won't switch straight to live view.
         runCatching {
@@ -124,25 +126,39 @@ class PtpClient(
         }
         val tGallery = since()
 
-        // 2) Switch gallery -> live view; this transition promotes the camera to remote access.
-        val entered = runCatching {
-            setPropValue(dpcCameraState, PtpPackets.valueBytes16(fujiRemoteAccess)) // DF00 -> remote access
-            setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiLiveViewMode)) // DF01 -> live-view remote
-            val df2a = getPropValue(dpcUnknownDf2a)                                 // read DF2A…
-            if (df2a.isNotEmpty()) setPropValue(dpcUnknownDf2a, df2a)               // …and echo it back
+        // 2) Switch gallery -> live view; this transition promotes the camera to remote access. The
+        // camera may ignore the switch until it is ready, so re-issue it and re-check the state
+        // until it reports full remote access (0xDF00 = 6) or we give up.
+        val promoteDeadline = System.currentTimeMillis() + 15_000
+        var attempts = 0
+        while (liveValues[dpcCameraState] != fujiRemoteAccess &&
+            System.currentTimeMillis() < promoteDeadline
+        ) {
+            attempts++
+            runCatching {
+                setPropValue(dpcCameraState, PtpPackets.valueBytes16(fujiRemoteAccess)) // DF00 -> remote access
+                setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiLiveViewMode)) // DF01 -> live-view remote
+                val df2a = getPropValue(dpcUnknownDf2a)                                 // read DF2A…
+                if (df2a.isNotEmpty()) setPropValue(dpcUnknownDf2a, df2a)               // …and echo it back
+                // Stay in live-view remote mode (22). Plain remote mode (5) kept the camera screen
+                // on but the camera then accepted SetDevicePropValue and ignored it (read-only);
+                // writes appear to need live-view mode. The camera blanks its own screen in this mode.
+                setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion))
+                refreshEvents()
+            }
+            if (liveValues[dpcCameraState] != fujiRemoteAccess) delay(500)
         }
-        if (entered.isSuccess) {
-            runCatching { setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion)) }
-            // Stay in live-view remote mode (22). Plain remote mode (5) kept the camera screen on
-            // but the camera then accepted SetDevicePropValue and ignored it (read-only); writes
-            // appear to need live-view mode. The camera blanks its own screen in this mode.
-            runCatching { refreshEvents() }
+        val state = liveValues[dpcCameraState]
+        if (state == fujiRemoteAccess) {
             ConnectionLog.add(
-                "camera PTP: entered remote mode (state=${liveValues[dpcCameraState]}) in ${since()}ms " +
-                    "[accept ${tAccept}ms, gallery ${tGallery - tAccept}ms, live-view ${since() - tGallery}ms]",
+                "camera PTP: entered remote mode (state=$state) in ${since()}ms " +
+                    "[accept ${tAccept}ms, gallery ${tGallery - tAccept}ms, promote ${since() - tGallery}ms, $attempts tr]",
             )
         } else {
-            ConnectionLog.add("camera PTP: could not enter remote mode: ${entered.exceptionOrNull()?.message}")
+            ConnectionLog.add(
+                "camera PTP: did not reach full remote mode (state=$state) after ${since()}ms, $attempts attempts; " +
+                    "only the basic settings will be available",
+            )
         }
     }
 
