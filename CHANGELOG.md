@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.32] - 2026-12-23
+
+- Really fixes full remote mode (0.8.31 still landed in a limited state). The switch to live-view
+  mode, which is what unlocks the full settings, was being skipped whenever the camera momentarily
+  reported "remote" during the earlier gallery step, leaving the camera in gallery mode with only a
+  few properties. The handshake now always runs the full switch and only considers itself done once
+  the camera reports remote access *and* the complete property set — retrying until it does.
+
 ## [0.8.31] - 2026-12-23
 
 - Fixes full remote mode, which 0.8.30 broke. Dropping the two dead reads in 0.8.30 also dropped
