@@ -45,7 +45,6 @@ class PtpClient(
     private val dpcCameraState = 0xDF00     // CameraState (0 = waiting for the user to accept)
     private val dpcClientState = 0xDF01     // ClientState: the mode the client is asking for
     private val dpcRemoteVersion = 0xDF24
-    private val dpcRemoteObjVersion = 0xDF25
     private val dpcUnknownDf2a = 0xDF2A     // read then echoed back during the XApp remote handshake
     private val dpcGalleryExVersion = 0xDF28 // RemotePhotoViewExVersion: read + echoed in gallery setup
     private val fujiGalleryMode = 20        // ClientState: XApp image-view (gallery) mode
@@ -94,6 +93,12 @@ class PtpClient(
      * sockets. Best-effort — a failure still leaves the always-available basics readable.
      */
     private suspend fun registerAsRemote() {
+        val t0 = System.currentTimeMillis()
+        fun since() = System.currentTimeMillis() - t0
+
+        // The camera starts in a non-zero state (limited transfer), so the first read normally
+        // reports access at once; this poll only matters if the camera is still waiting for the
+        // user to accept the connection.
         val deadline = System.currentTimeMillis() + 8_000
         var granted = false
         while (System.currentTimeMillis() < deadline) {
@@ -102,11 +107,13 @@ class PtpClient(
             val state = liveValues[dpcCameraState]
             if (state != null && state != 0) { granted = true; break }
             ConnectionLog.add("camera PTP: waiting for the camera to accept the connection")
-            delay(500)
+            delay(300)
         }
         if (!granted) ConnectionLog.add("camera PTP: proceeding without an explicit accept")
-        runCatching { getPropValue(dpcRemoteObjVersion) } // DF25
-        runCatching { getPropValue(dpcRemoteVersion) }    // DF24
+        val tAccept = since()
+        // (We used to read DF25/DF24 here to mirror the app, but the X-T50 does not answer them in
+        // its limited state and each read stalled to the socket timeout. They are unused on the way
+        // to remote mode — DF24 is set authoritatively below — so we skip them entirely.)
 
         // 1) Enter the XApp gallery mode first — the camera won't switch straight to live view.
         runCatching {
@@ -115,6 +122,7 @@ class PtpClient(
             val df28 = getPropValue(dpcGalleryExVersion)                           // read DF28…
             if (df28.isNotEmpty()) setPropValue(dpcGalleryExVersion, df28)         // …and echo it back
         }
+        val tGallery = since()
 
         // 2) Switch gallery -> live view; this transition promotes the camera to remote access.
         val entered = runCatching {
@@ -129,7 +137,10 @@ class PtpClient(
             // but the camera then accepted SetDevicePropValue and ignored it (read-only); writes
             // appear to need live-view mode. The camera blanks its own screen in this mode.
             runCatching { refreshEvents() }
-            ConnectionLog.add("camera PTP: entered remote mode (state=${liveValues[dpcCameraState]})")
+            ConnectionLog.add(
+                "camera PTP: entered remote mode (state=${liveValues[dpcCameraState]}) in ${since()}ms " +
+                    "[accept ${tAccept}ms, gallery ${tGallery - tAccept}ms, live-view ${since() - tGallery}ms]",
+            )
         } else {
             ConnectionLog.add("camera PTP: could not enter remote mode: ${entered.exceptionOrNull()?.message}")
         }

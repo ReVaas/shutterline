@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.30] - 2026-12-23
+
+- Faster connecting: the remote-mode handshake no longer reads two camera properties that the
+  X-T50 does not answer in its limited state — each was stalling to the socket timeout, which
+  was most of the ~16 s wait to reach remote mode. The handshake also now logs its own timing
+  breakdown (accept / gallery / live-view) so any remaining slow step is visible.
+
 ## [0.8.29] - 2026-12-23
 
 - One shared camera Wi-Fi connection for every action (read, dump, write test, live control)
