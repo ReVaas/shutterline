@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.31] - 2026-12-23
+
+- Fixes full remote mode, which 0.8.30 broke. Dropping the two dead reads in 0.8.30 also dropped
+  the settle time the camera needs after the session opens before it will leave its limited state,
+  so the mode switch was firing too early and the camera stayed limited (ISO/shutter showed as
+  Auto). Instead of a fixed wait, the handshake now drives the switch and polls the camera's state,
+  waiting only as long as the camera actually needs — fast when it's ready, reliable when it isn't.
+
 ## [0.8.30] - 2026-12-23
 
 - Faster connecting: the remote-mode handshake no longer reads two camera properties that the
