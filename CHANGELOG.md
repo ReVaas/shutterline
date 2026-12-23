@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.29] - 2026-12-23
+
+- One shared camera Wi-Fi connection for every action (read, dump, write test, live control)
+  instead of each opening its own. Running one action while another was connected used to make
+  the two fight over the phone's Wi-Fi binding — one's teardown dropped the other's socket, which
+  showed up as "left the camera Wi-Fi", connection aborted and broken-pipe errors. Now actions
+  take turns on the same connection, so a second action is instant (no re-join, no mode select)
+  and the drops are gone. The connection is released when the camera's Bluetooth link ends.
+
 ## [0.8.28] - 2026-12-22
 
 - More reliable, faster connecting: retry transient Bluetooth connect failures (status 133/147)

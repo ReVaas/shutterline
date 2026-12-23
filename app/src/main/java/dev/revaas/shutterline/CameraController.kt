@@ -93,6 +93,9 @@ class CameraController(private val app: Context) {
                 val end = s.state.first {
                     it is SessionState.Disconnected || it is SessionState.Failed || it is SessionState.Bonded
                 }
+                // The Wi-Fi transport is tied to this Bluetooth link (the AP and its credentials
+                // live with it); tear it down so the next link starts a fresh one.
+                teardownWifi()
                 s.close()
                 session.value = null
                 if (wanted && end !is SessionState.Bonded) delay(3_000)
@@ -127,6 +130,7 @@ class CameraController(private val app: Context) {
     fun disconnect() {
         wanted = false
         runJob?.cancel()
+        scope.launch { teardownWifi() }
         session.value?.close()
         session.value = null
         searching.value = false
@@ -139,6 +143,89 @@ class CameraController(private val app: Context) {
         settings.saveCamera(null)
     }
 
+    // ---- Shared Wi-Fi/PTP transport ---------------------------------------------
+    //
+    // Every Wi-Fi operation (read, dump, write test, live control) shares ONE camera
+    // connection, serialized by [wifiMutex]. This matters because binding the app to the
+    // camera's Wi-Fi is process-global: two independent joins would stomp on each other
+    // (one's teardown unbinds the other's socket -> ECONNABORTED / broken pipe). Sharing one
+    // transport also means a second action skips the whole hand-off (no re-join, no mode
+    // select) and runs instantly while the connection is already up.
+
+    private var ptp: dev.revaas.shutterline.ptp.PtpClient? = null
+    private var wifiJoiner: dev.revaas.shutterline.wifi.WifiJoiner? = null
+    private var transportSession: CameraSession? = null
+    private val wifiMutex = Mutex()
+    /** True while the live-control session wants the transport kept open between actions. */
+    private var keepTransport = false
+
+    /**
+     * Returns a healthy, open PTP client for the current camera, reusing the shared one when it
+     * is still alive and tied to the same Bluetooth session, otherwise doing the Wi-Fi hand-off
+     * (with a few retries — the camera can refuse the first connect right after a mode select).
+     * Must be called while holding [wifiMutex].
+     */
+    private suspend fun ensureTransport(s: CameraSession): dev.revaas.shutterline.ptp.PtpClient {
+        ptp?.let { if (it.isHealthy() && transportSession === s) return it }
+        cleanupTransport()
+        var last: Exception? = null
+        for (attempt in 1..3) {
+            val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
+            try {
+                val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
+                val network = joiner.join(creds.ssid, creds.passphrase)
+                val client = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
+                client.open()
+                wifiJoiner = joiner
+                ptp = client
+                transportSession = s
+                return client
+            } catch (e: Exception) {
+                last = e
+                runCatching { joiner.release() }
+                ConnectionLog.add("Wi-Fi connect attempt $attempt failed: ${e.message}")
+                if (attempt < 3) delay(2_500)
+            }
+        }
+        throw last ?: IllegalStateException("could not connect to the camera over Wi-Fi")
+    }
+
+    /**
+     * Runs [block] on the shared transport, holding [wifiMutex] for the whole operation so no two
+     * Wi-Fi actions overlap. Tears the transport down afterwards unless the live session wants it
+     * kept open, or if the socket died during the operation (so the next action rebuilds it).
+     */
+    private suspend fun <T> withTransport(block: suspend (dev.revaas.shutterline.ptp.PtpClient) -> T): T {
+        val s = session.value
+        if (s == null || s.state.value !is SessionState.Ready) {
+            throw IllegalStateException("Connect the camera over Bluetooth first")
+        }
+        return wifiMutex.withLock {
+            val client = ensureTransport(s)
+            val result = runCatching { block(client) }
+            if (result.isFailure && ptp?.isHealthy() != true) cleanupTransport()
+            else if (!keepTransport) cleanupTransport()
+            result.getOrThrow()
+        }
+    }
+
+    private fun cleanupTransport() {
+        runCatching { ptp?.close() }
+        wifiJoiner?.release()
+        ptp = null
+        wifiJoiner = null
+        transportSession = null
+    }
+
+    /** Tears down the Wi-Fi transport and ends any live session. Call when the BLE link ends. */
+    private suspend fun teardownWifi() {
+        liveHeartbeat?.cancel()
+        liveHeartbeat = null
+        keepTransport = false
+        wifiMutex.withLock { cleanupTransport() }
+        if (_live.value !is LiveSession.Idle) _live.value = LiveSession.Idle
+    }
+
     // ---- Read live settings over Wi-Fi ------------------------------------------
 
     private val _liveRead = MutableStateFlow<LiveRead>(LiveRead.Idle)
@@ -148,22 +235,12 @@ class CameraController(private val app: Context) {
     fun readLiveSettings() {
         if (!liveReadRunning.compareAndSet(false, true)) return
         scope.launch {
-            val s = session.value
-            if (s == null || s.state.value !is SessionState.Ready) {
-                _liveRead.value = LiveRead.Failed("Connect the camera over Bluetooth first")
-                liveReadRunning.set(false)
-                return@launch
-            }
-            val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
-            var ptp: dev.revaas.shutterline.ptp.PtpClient? = null
             try {
                 _liveRead.value = LiveRead.Connecting
-                val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
-                val network = joiner.join(creds.ssid, creds.passphrase)
-                ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
-                ptp.open()
-                _liveRead.value = LiveRead.Reading
-                val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
+                val reading = withTransport { client ->
+                    _liveRead.value = LiveRead.Reading
+                    dev.revaas.shutterline.ptp.LiveSettings.read(client)
+                }
                 val lines = reading.entries.filter { it.available }.map { e ->
                     LiveRead.Line(
                         label = e.setting.label,
@@ -178,8 +255,6 @@ class CameraController(private val app: Context) {
                 ConnectionLog.add("read live settings failed: ${e.message}")
                 _liveRead.value = LiveRead.Failed(e.message ?: e.javaClass.simpleName)
             } finally {
-                runCatching { ptp?.close() }
-                joiner.release()
                 liveReadRunning.set(false)
             }
         }
@@ -197,67 +272,57 @@ class CameraController(private val app: Context) {
     fun dumpCameraSettings() {
         if (!dumpRunning.compareAndSet(false, true)) return
         scope.launch {
-            val s = session.value
-            if (s == null || s.state.value !is SessionState.Ready) {
-                _dumpStatus.value = "Connect the camera over Bluetooth first"
-                dumpRunning.set(false)
-                return@launch
-            }
-            val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
-            var ptp: dev.revaas.shutterline.ptp.PtpClient? = null
             try {
                 _dumpStatus.value = "Connecting over Wi-Fi…"
-                val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
-                val network = joiner.join(creds.ssid, creds.passphrase)
-                ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
-                ptp.open()
-                _dumpStatus.value = "Reading settings…"
-                // Read the bulk event list first (the camera's current values for many properties
-                // at once); it is the reliable source. We deliberately do NOT call 0x902B here —
-                // the X-T50 hangs on it and drops the connection.
-                val events = runCatching { ptp.getEvents() }.getOrDefault(emptyMap())
-                val recipe = runCatching { ptp.getPropValue(dev.revaas.shutterline.ptp.PtpPackets.DPC_RECIPE_BLOB) }.getOrDefault(ByteArray(0))
-                val reading = dev.revaas.shutterline.ptp.LiveSettings.read(ptp)
-                val report = buildString {
-                    appendLine("Shutterline ${BuildConfig.VERSION_NAME} camera settings dump")
-                    appendLine("firmware ${(session.value?.state?.value as? SessionState.Ready)?.info?.firmware}")
-                    reading.firstError?.let { appendLine("first read error: $it") }
-                    appendLine()
+                val report = withTransport { client ->
+                    _dumpStatus.value = "Reading settings…"
+                    // Read the bulk event list first (the camera's current values for many
+                    // properties at once); it is the reliable source. We deliberately do NOT call
+                    // 0x902B here — the X-T50 hangs on it and drops the connection.
+                    val events = runCatching { client.getEvents() }.getOrDefault(emptyMap())
+                    val recipe = runCatching { client.getPropValue(dev.revaas.shutterline.ptp.PtpPackets.DPC_RECIPE_BLOB) }.getOrDefault(ByteArray(0))
+                    val reading = dev.revaas.shutterline.ptp.LiveSettings.read(client)
+                    buildString {
+                        appendLine("Shutterline ${BuildConfig.VERSION_NAME} camera settings dump")
+                        appendLine("firmware ${(session.value?.state?.value as? SessionState.Ready)?.info?.firmware}")
+                        reading.firstError?.let { appendLine("first read error: $it") }
+                        appendLine()
 
-                    appendLine("== Recipe blob (prop 0xD185): ${recipe.size} bytes ==")
-                    if (recipe.isEmpty()) {
-                        appendLine("(camera returned no recipe blob)")
-                    } else {
-                        appendLine("format: [index] name = value (hex)")
-                        for (f in dev.revaas.shutterline.ptp.PtpPackets.parseRecipe(recipe)) {
-                            appendLine("[%2d] %-20s = %d (0x%08X)".format(f.index, f.name, f.value, f.value))
+                        appendLine("== Recipe blob (prop 0xD185): ${recipe.size} bytes ==")
+                        if (recipe.isEmpty()) {
+                            appendLine("(camera returned no recipe blob)")
+                        } else {
+                            appendLine("format: [index] name = value (hex)")
+                            for (f in dev.revaas.shutterline.ptp.PtpPackets.parseRecipe(recipe)) {
+                                appendLine("[%2d] %-20s = %d (0x%08X)".format(f.index, f.name, f.value, f.value))
+                            }
+                            appendLine("-- raw bytes (first ${minOf(recipe.size, 640)}) --")
+                            appendLine(recipe.take(640).joinToString(" ") { "%02x".format(it) })
                         }
-                        appendLine("-- raw bytes (first ${minOf(recipe.size, 640)}) --")
-                        appendLine(recipe.take(640).joinToString(" ") { "%02x".format(it) })
-                    }
-                    appendLine()
+                        appendLine()
 
-                    appendLine("== Event values (prop 0xD212): ${events.size} entries ==")
-                    appendLine("format: code = value (hex)")
-                    for ((code, value) in events) appendLine("0x%04X = %d (0x%08X)".format(code, value, value))
-                    appendLine()
+                        appendLine("== Event values (prop 0xD212): ${events.size} entries ==")
+                        appendLine("format: code = value (hex)")
+                        for ((code, value) in events) appendLine("0x%04X = %d (0x%08X)".format(code, value, value))
+                        appendLine()
 
-                    appendLine("== Our schema settings (GetDevicePropValue per code) ==")
-                    appendLine("format: id [ptpCode] label: <raw bytes> -> meaning")
-                    for (entry in reading.entries) {
-                        val setting = entry.setting
-                        val code = "0x%04X".format(setting.ptpCode)
-                        val meaning = when {
-                            entry.decoded != null -> "${setting.describe(entry.decoded)} (value ${entry.decoded})"
-                            entry.available -> "reported but not mapped to a known value"
-                            else -> "unavailable (camera returned no value)"
+                        appendLine("== Our schema settings (GetDevicePropValue per code) ==")
+                        appendLine("format: id [ptpCode] label: <raw bytes> -> meaning")
+                        for (entry in reading.entries) {
+                            val setting = entry.setting
+                            val code = "0x%04X".format(setting.ptpCode)
+                            val meaning = when {
+                                entry.decoded != null -> "${setting.describe(entry.decoded)} (value ${entry.decoded})"
+                                entry.available -> "reported but not mapped to a known value"
+                                else -> "unavailable (camera returned no value)"
+                            }
+                            appendLine("${setting.id} [$code] ${setting.label}: ${entry.hex} -> $meaning")
                         }
-                        appendLine("${setting.id} [$code] ${setting.label}: ${entry.hex} -> $meaning")
-                    }
-                    appendLine()
+                        appendLine()
 
-                    appendLine("== Connection log (recent) ==")
-                    for (line in ConnectionLog.lines.value.takeLast(40)) appendLine(line)
+                        appendLine("== Connection log (recent) ==")
+                        for (line in ConnectionLog.lines.value.takeLast(40)) appendLine(line)
+                    }
                 }
                 val file = dev.revaas.shutterline.report.ForClaude.writeReport(
                     app, dev.revaas.shutterline.report.ForClaude.reportName("test", "settings"), report,
@@ -267,8 +332,6 @@ class CameraController(private val app: Context) {
                 ConnectionLog.add("settings dump failed: ${e.message}")
                 _dumpStatus.value = "Failed: ${e.message}"
             } finally {
-                runCatching { ptp?.close() }
-                joiner.release()
                 dumpRunning.set(false)
             }
         }
@@ -290,43 +353,35 @@ class CameraController(private val app: Context) {
     fun writeTestSetting() {
         if (!writeTestRunning.compareAndSet(false, true)) return
         scope.launch {
-            val s = session.value
-            if (s == null || s.state.value !is SessionState.Ready) {
-                _writeTest.value = "Connect the camera over Bluetooth first"
-                writeTestRunning.set(false)
-                return@launch
-            }
-            val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
-            var ptp: dev.revaas.shutterline.ptp.PtpClient? = null
             try {
                 _writeTest.value = "Connecting over Wi-Fi…"
-                val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
-                val network = joiner.join(creds.ssid, creds.passphrase)
-                ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
-                ptp.open()
-                val setting = dev.revaas.shutterline.profiles.CameraSettings.filmSimulation
-                val before = dev.revaas.shutterline.ptp.PtpPackets.readUInt(ptp.getPropValue(setting.ptpCode))
-                val target = if (before == 1) 2 else 1 // toggle Provia <-> Velvia
-                _writeTest.value = "Setting film simulation to ${setting.describe(target)}…"
-                ptp.setPropValue(setting.ptpCode, dev.revaas.shutterline.ptp.PtpPackets.valueBytes16(target))
-                kotlinx.coroutines.delay(400)
-                val after = dev.revaas.shutterline.ptp.PtpPackets.readUInt(ptp.getPropValue(setting.ptpCode))
-                val ok = after == target
-                val msg = if (ok) {
-                    "Write OK: film simulation is now ${setting.describe(after)} (was ${setting.describe(before)})."
-                } else {
-                    "Write not applied: asked for ${setting.describe(target)}, camera still reports ${setting.describe(after)}."
+                val result = withTransport { client ->
+                    val setting = dev.revaas.shutterline.profiles.CameraSettings.filmSimulation
+                    val before = dev.revaas.shutterline.ptp.PtpPackets.readUInt(client.getPropValue(setting.ptpCode))
+                    val target = if (before == 1) 2 else 1 // toggle Provia <-> Velvia
+                    _writeTest.value = "Setting film simulation to ${setting.describe(target)}…"
+                    client.setPropValue(setting.ptpCode, dev.revaas.shutterline.ptp.PtpPackets.valueBytes16(target))
+                    kotlinx.coroutines.delay(400)
+                    val after = dev.revaas.shutterline.ptp.PtpPackets.readUInt(client.getPropValue(setting.ptpCode))
+                    val ok = after == target
+                    val msg = if (ok) {
+                        "Write OK: film simulation is now ${setting.describe(after)} (was ${setting.describe(before)})."
+                    } else {
+                        "Write not applied: asked for ${setting.describe(target)}, camera still reports ${setting.describe(after)}."
+                    }
+                    ConnectionLog.add("write test: $msg")
+                    val report = buildString {
+                        appendLine("Shutterline ${BuildConfig.VERSION_NAME} write test")
+                        appendLine("firmware ${(session.value?.state?.value as? SessionState.Ready)?.info?.firmware}")
+                        appendLine(msg)
+                        appendLine("film simulation ${setting.ptpCode.let { "0x%04X".format(it) }}: before=$before, asked=$target, after=$after")
+                        appendLine()
+                        appendLine("== Connection log (recent) ==")
+                        for (line in ConnectionLog.lines.value.takeLast(40)) appendLine(line)
+                    }
+                    msg to report
                 }
-                ConnectionLog.add("write test: $msg")
-                val report = buildString {
-                    appendLine("Shutterline ${BuildConfig.VERSION_NAME} write test")
-                    appendLine("firmware ${(session.value?.state?.value as? SessionState.Ready)?.info?.firmware}")
-                    appendLine(msg)
-                    appendLine("film simulation ${setting.ptpCode.let { "0x%04X".format(it) }}: before=$before, asked=$target, after=$after")
-                    appendLine()
-                    appendLine("== Connection log (recent) ==")
-                    for (line in ConnectionLog.lines.value.takeLast(40)) appendLine(line)
-                }
+                val (msg, report) = result
                 val file = dev.revaas.shutterline.report.ForClaude.writeReport(
                     app, dev.revaas.shutterline.report.ForClaude.reportName("test", "write"), report,
                 )
@@ -335,8 +390,6 @@ class CameraController(private val app: Context) {
                 ConnectionLog.add("write test failed: ${e.message}")
                 _writeTest.value = "Failed: ${e.message}"
             } finally {
-                runCatching { ptp?.close() }
-                joiner.release()
                 writeTestRunning.set(false)
             }
         }
@@ -346,9 +399,6 @@ class CameraController(private val app: Context) {
 
     // ---- Live control: a persistent Wi-Fi/PTP session for reading and changing settings --------
 
-    private var liveClient: dev.revaas.shutterline.ptp.PtpClient? = null
-    private var liveJoiner: dev.revaas.shutterline.wifi.WifiJoiner? = null
-    private val liveMutex = Mutex()
     private var liveHeartbeat: Job? = null
     private val _live = MutableStateFlow<LiveSession>(LiveSession.Idle)
     val live: StateFlow<LiveSession> = _live
@@ -363,34 +413,19 @@ class CameraController(private val app: Context) {
                 return@launch
             }
             _live.value = LiveSession.Connecting
-            val connected = liveMutex.withLock {
-                var ok = false
-                // The camera sometimes refuses the first PTP connect right after the mode select
-                // (it re-initialises its Wi-Fi), so retry a couple of times before giving up.
-                for (attempt in 1..3) {
-                    val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
-                    try {
-                        val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
-                        val network = joiner.join(creds.ssid, creds.passphrase)
-                        val ptp = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
-                        ptp.open()
-                        liveClient = ptp
-                        liveJoiner = joiner
-                        _live.value = buildLive(ptp)
-                        ok = true
-                        break
-                    } catch (e: Exception) {
-                        ConnectionLog.add("live control attempt $attempt failed: ${e.message}")
-                        runCatching { joiner.release() }
-                        if (attempt < 3) {
-                            delay(2_500)
-                        } else {
-                            cleanupLive()
-                            _live.value = LiveSession.Failed(e.message ?: e.javaClass.simpleName)
-                        }
-                    }
+            val connected = wifiMutex.withLock {
+                try {
+                    val client = ensureTransport(s)
+                    keepTransport = true
+                    _live.value = buildLive(client)
+                    true
+                } catch (e: Exception) {
+                    ConnectionLog.add("live control failed: ${e.message}")
+                    keepTransport = false
+                    cleanupTransport()
+                    _live.value = LiveSession.Failed(e.message ?: e.javaClass.simpleName)
+                    false
                 }
-                ok
             }
             if (connected) startLiveHeartbeat()
         }
@@ -402,14 +437,15 @@ class CameraController(private val app: Context) {
         liveHeartbeat = scope.launch {
             while (true) {
                 delay(10_000)
-                val alive = liveMutex.withLock {
-                    val p = liveClient ?: return@withLock false
+                val alive = wifiMutex.withLock {
+                    val p = ptp ?: return@withLock false
                     try {
                         if (_live.value is LiveSession.Ready) _live.value = buildLive(p)
                         true
                     } catch (e: Exception) {
                         ConnectionLog.add("live control lost: ${e.message}")
-                        cleanupLive()
+                        keepTransport = false
+                        cleanupTransport()
                         _live.value = LiveSession.Failed("Lost the connection to the camera.")
                         false
                     }
@@ -420,16 +456,16 @@ class CameraController(private val app: Context) {
     }
 
     fun refreshLive() = scope.launch {
-        liveMutex.withLock {
-            val p = liveClient ?: return@withLock
+        wifiMutex.withLock {
+            val p = ptp ?: return@withLock
             runCatching { _live.value = buildLive(p) }
         }
     }
 
     /** Changes one setting on the camera over the open session, then re-reads to confirm. */
     fun writeLive(settingId: String, value: Int) = scope.launch {
-        liveMutex.withLock {
-            val p = liveClient ?: return@withLock
+        wifiMutex.withLock {
+            val p = ptp ?: return@withLock
             val setting = dev.revaas.shutterline.profiles.CameraSettings.byId[settingId] ?: return@withLock
             (_live.value as? LiveSession.Ready)?.let { _live.value = it.copy(busy = true) }
             val target = setting.describe(value)
@@ -452,7 +488,8 @@ class CameraController(private val app: Context) {
     fun closeLive() {
         liveHeartbeat?.cancel()
         liveHeartbeat = null
-        scope.launch { liveMutex.withLock { cleanupLive(); _live.value = LiveSession.Idle } }
+        keepTransport = false
+        scope.launch { wifiMutex.withLock { cleanupTransport(); _live.value = LiveSession.Idle } }
     }
 
     private suspend fun buildLive(p: dev.revaas.shutterline.ptp.PtpClient): LiveSession.Ready {
@@ -465,13 +502,6 @@ class CameraController(private val app: Context) {
             )
         }
         return LiveSession.Ready(lines, reading.decoded)
-    }
-
-    private fun cleanupLive() {
-        runCatching { liveClient?.close() }
-        liveJoiner?.release()
-        liveClient = null
-        liveJoiner = null
     }
 
     fun takePhoto() = scope.launch { runCatching { session.value?.takePhoto() } }

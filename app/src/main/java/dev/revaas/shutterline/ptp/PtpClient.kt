@@ -245,6 +245,17 @@ class PtpClient(
         return buf
     }
 
+    /**
+     * True while the socket is connected and usable, so a single shared client can be reused by
+     * the next operation instead of tearing down and re-doing the whole Wi-Fi hand-off. This is a
+     * cheap liveness check, not a guarantee: a request may still fail on a half-dead socket, in
+     * which case the caller rebuilds the transport.
+     */
+    fun isHealthy(): Boolean {
+        val s = socket ?: return false
+        return s.isConnected && !s.isClosed && !s.isInputShutdown && !s.isOutputShutdown
+    }
+
     fun close() {
         runCatching { eventSocket?.close() }
         runCatching { socket?.close() }
