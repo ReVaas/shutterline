@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.36] - 2026-12-24
+
+- Restores reliable full-remote connection (real ISO, shutter, aperture, etc.). Versions 0.8.33–35
+  had dropped two handshake steps thought to be redundant; it turned out those steps are what make
+  the camera publish its full settings, so the app had been stuck on the basic handful. The proven
+  sequence is back. Reaching full remote takes ~15 s (the camera paces it); trimming that is a
+  later task — correctness first.
+
 ## [0.8.35] - 2026-12-24
 
 - Full settings (ISO, shutter, etc.) should now load on connect. The camera flags "remote access"
