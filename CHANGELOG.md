@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.33] - 2026-12-24
+
+- Full remote now connects fast and reports success correctly. 0.8.32 already reached full remote
+  (real ISO/shutter/aperture) but one leftover handshake read stalled ~15 s while the camera was
+  busy promoting, so the app wrongly reported "basic settings only". The handshake now triggers
+  the switch with writes alone — dropping the reads the camera won't answer mid-switch — then
+  polls its state until the full settings appear, so it's both quicker and reports accurately.
+
 ## [0.8.32] - 2026-12-23
 
 - Really fixes full remote mode (0.8.31 still landed in a limited state). The switch to live-view
