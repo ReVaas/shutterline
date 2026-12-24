@@ -45,8 +45,6 @@ class PtpClient(
     private val dpcCameraState = 0xDF00     // CameraState (0 = waiting for the user to accept)
     private val dpcClientState = 0xDF01     // ClientState: the mode the client is asking for
     private val dpcRemoteVersion = 0xDF24
-    private val dpcUnknownDf2a = 0xDF2A     // read then echoed back during the XApp remote handshake
-    private val dpcGalleryExVersion = 0xDF28 // RemotePhotoViewExVersion: read + echoed in gallery setup
     private val fujiGalleryMode = 20        // ClientState: XApp image-view (gallery) mode
     private val fujiRemoteAccess = 6        // CameraState: full remote access
     private val fujiRemoteMode = 5          // ClientState: plain remote (no live-view streaming)
@@ -114,11 +112,6 @@ class PtpClient(
         }
         if (!granted) ConnectionLog.add("camera PTP: proceeding without an explicit accept")
         val tAccept = since()
-        // (We used to read DF25/DF24 here to mirror the app. The X-T50 does not answer them in its
-        // limited state, so each read stalled to the socket timeout — ~16 s of dead wait. They are
-        // unused on the way to remote mode, so we skip them. But the camera needs a short while
-        // after the session opens before the switch takes, so we drive the whole sequence in a loop
-        // and re-check, waiting only as long as the camera actually needs.)
 
         // Full remote means the camera is in remote access (0xDF00 = 6) AND reporting the whole
         // property set, not just the handful it exposes while limited. The camera flickers DF00=6
@@ -127,42 +120,42 @@ class PtpClient(
         fun reachedFullRemote() =
             liveValues[dpcCameraState] == fujiRemoteAccess && liveValues.size >= FULL_REMOTE_MIN_PROPS
 
-        // Drive the proven sequence until the camera reports full remote or we give up: enter the
-        // XApp gallery mode (ClientState 0xDF01 = 20, echo DF28), then switch to live view (write
-        // CameraState 0xDF00 = 6, ClientState 0xDF01 = 22, echo DF2A, set the remote version). It is
-        // the live-view switch that promotes the camera, so it must be sent every time — not skipped
-        // when DF00 momentarily reads 6 during the gallery step.
-        val promoteDeadline = System.currentTimeMillis() + 15_000
-        var attempts = 0
+        // Trigger the promotion with writes only: enter the XApp gallery mode (ClientState
+        // 0xDF01 = 20), then switch to live view (CameraState 0xDF00 = 6, ClientState 0xDF01 = 22).
+        // We deliberately do NOT do XApp's DF28/DF2A echo-reads or the DF24 version read here: while
+        // the camera is busy promoting it does not answer those GET reads, so each stalls to the
+        // socket timeout (~12 s) — and the camera promotes to the full property set from these
+        // writes alone (confirmed: 0.8.32 reached 27 props even though the DF2A echo never completed).
+        // Staying in live-view mode (22) also matters for writes: plain remote mode (5) accepted
+        // SetDevicePropValue but ignored it. The camera blanks its own screen in this mode.
+        runCatching {
+            setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiGalleryMode))  // DF01 -> gallery
+            setPropValue(dpcCameraState, PtpPackets.valueBytes16(fujiRemoteAccess)) // DF00 -> remote access
+            setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiLiveViewMode)) // DF01 -> live-view remote
+        }
+
+        // The camera takes a few seconds to finish promoting; poll the cheap event list (0xD212,
+        // which it does answer during the transition) until the full property set appears.
+        val promoteDeadline = System.currentTimeMillis() + 20_000
+        var polls = 0
         while (!reachedFullRemote() && System.currentTimeMillis() < promoteDeadline) {
-            attempts++
-            runCatching {
-                setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiGalleryMode))  // DF01 -> gallery
-                refreshEvents()
-                val df28 = getPropValue(dpcGalleryExVersion)                            // read DF28…
-                if (df28.isNotEmpty()) setPropValue(dpcGalleryExVersion, df28)          // …and echo it back
-                setPropValue(dpcCameraState, PtpPackets.valueBytes16(fujiRemoteAccess)) // DF00 -> remote access
-                setPropValue(dpcClientState, PtpPackets.valueBytes16(fujiLiveViewMode)) // DF01 -> live-view remote
-                val df2a = getPropValue(dpcUnknownDf2a)                                 // read DF2A…
-                if (df2a.isNotEmpty()) setPropValue(dpcUnknownDf2a, df2a)               // …and echo it back
-                // Stay in live-view remote mode (22). Plain remote mode (5) kept the camera screen
-                // on but the camera then accepted SetDevicePropValue and ignored it (read-only);
-                // writes appear to need live-view mode. The camera blanks its own screen in this mode.
-                setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion))
-                refreshEvents()
-            }
-            if (!reachedFullRemote()) delay(500)
+            polls++
+            runCatching { refreshEvents() }
+            if (!reachedFullRemote()) delay(400)
         }
         val state = liveValues[dpcCameraState]
         if (reachedFullRemote()) {
+            // Now that the camera is promoted and responsive, set the remote version (best-effort;
+            // it is tied to enabling writes). Safe to read/write here — the busy window has passed.
+            runCatching { setPropValue(dpcRemoteVersion, PtpPackets.valueBytes32(fujiRemoteVersion)) }
             ConnectionLog.add(
                 "camera PTP: entered remote mode (state=$state, ${liveValues.size} props) in ${since()}ms " +
-                    "[accept ${tAccept}ms, promote ${since() - tAccept}ms, $attempts tr]",
+                    "[accept ${tAccept}ms, promote ${since() - tAccept}ms, $polls polls]",
             )
         } else {
             ConnectionLog.add(
                 "camera PTP: did not reach full remote mode (state=$state, ${liveValues.size} props) after " +
-                    "${since()}ms, $attempts attempts; only the basic settings will be available",
+                    "${since()}ms, $polls polls; only the basic settings will be available",
             )
         }
     }
