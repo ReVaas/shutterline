@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.34] - 2026-12-24
+
+- More reliable reconnecting. 0.8.33 could hammer the camera for ~30 s and drop the connection
+  (broken pipe) when reconnecting to a Wi-Fi session that was already up, because it waited for the
+  camera's event list to refill — which it doesn't do on a reused session. The handshake now treats
+  the camera's own "remote access granted" flag as the signal (and stops as soon as it's set), then
+  confirms whether the full settings are exposed, so it no longer over-polls and breaks the link.
+
 ## [0.8.33] - 2026-12-24
 
 - Full remote now connects fast and reports success correctly. 0.8.32 already reached full remote
