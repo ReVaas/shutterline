@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.35] - 2026-12-24
+
+- Full settings (ISO, shutter, etc.) should now load on connect. The camera flags "remote access"
+  within a second, but it then takes 10–15 s to actually publish its full settings; 0.8.34 saw the
+  early flag and stopped, so it only ever got the basic handful. The app now waits (gently, without
+  flooding the camera) for the full set to arrive before declaring the connection ready.
+
 ## [0.8.34] - 2026-12-24
 
 - More reliable reconnecting. 0.8.33 could hammer the camera for ~30 s and drop the connection
