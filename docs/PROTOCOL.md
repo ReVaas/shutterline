@@ -117,6 +117,22 @@ Reimplemented from libfuji / fuji-bridge (MIT); our own code. All little-endian.
   data packet (value bytes) then a response. Most look properties are u16.
 - **Reading a packet:** read the 4-byte length, then length−4 more bytes.
 
+**Image import (plain PTP object transfer).** In InCameraViewing mode (function `3`), after
+OpenSession, no remote registration is needed — use standard PTP object operations:
+
+- **GetStorageIDs** (`0x1004`, no params) → data is u32 count then that many u32 storage IDs.
+- **GetObjectHandles** (`0x1007`, params `storageId, 0, 0`) → u32 count then that many u32 handles
+  (format `0` = all, association `0` = all objects on the store).
+- **GetObjectInfo** (`0x1008`, param = handle) → the ObjectInfo dataset: a 52-byte fixed header
+  (`u32 StorageID`, `u16 ObjectFormat`, `u16 ProtectionStatus`, `u32 ObjectCompressedSize`, thumb
+  format/size, thumb w/h, image w/h, bit depth, parent, `u16 AssociationType`, `u32 AssociationDesc`,
+  `u32 SequenceNumber`), then **Filename** as a PTP string (a u8 character count including the NUL,
+  then that many UTF-16LE code units). We read format, size and filename; images are the `.jpg`/`.raf`
+  names.
+- **GetObject** (`0x1009`, param = handle) → one or more data packets carrying the file bytes, then
+  the response. Stream the data-packet bodies straight to disk (per packet: read the 12-byte header,
+  copy `length−12` bytes) so a large RAF is never held whole in memory.
+
 **Function mode matters:** launch Wi-Fi with function code **4 (RemoteShooting)** to read or
 write shooting settings over PTP; code **3 (InCameraViewing)** is the image-import/gallery mode
 and does NOT expose the shooting device-properties (every GetDevicePropValue returns an error).

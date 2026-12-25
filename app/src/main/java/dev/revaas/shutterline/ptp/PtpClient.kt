@@ -56,8 +56,12 @@ class PtpClient(
     // the whole set (~27). This threshold separates the two and is the real "full remote" signal.
     private val FULL_REMOTE_MIN_PROPS = 15
 
-    /** Connects, runs the init handshake, opens a session and registers as a remote. */
-    suspend fun open(connectTimeoutMs: Int = 8_000) = withContext(Dispatchers.IO) {
+    /**
+     * Connects, runs the init handshake and opens a session. When [registerRemote] is true it also
+     * drives the full remote-control promotion (for reading/writing settings); image import passes
+     * false and uses the plain image-transfer session the camera is already in.
+     */
+    suspend fun open(registerRemote: Boolean = true, connectTimeoutMs: Int = 8_000) = withContext(Dispatchers.IO) {
         val s = socketFactory.createSocket()
         s.connect(InetSocketAddress(host, port), connectTimeoutMs)
         s.tcpNoDelay = true
@@ -83,7 +87,7 @@ class PtpClient(
         tid = 2
         ConnectionLog.add("camera PTP: session open")
 
-        registerAsRemote()
+        if (registerRemote) registerAsRemote()
     }
 
     /**
@@ -176,6 +180,57 @@ class PtpClient(
         s.tcpNoDelay = true
         eventSocket = s
         ConnectionLog.add("camera PTP: event channel connected")
+    }
+
+    // ---- Image import (plain PTP object transfer) -------------------------------
+
+    /** Storage IDs on the camera (usually one SD card). */
+    suspend fun getStorageIds(): List<Int> =
+        PtpPackets.parseUInt32Array(readDataOp(PtpPackets.OP_GET_STORAGE_IDS, IntArray(0)))
+
+    /** Object handles for every object on [storageId] (format 0 = all, association 0 = all objects). */
+    suspend fun getObjectHandles(storageId: Int): List<Int> =
+        PtpPackets.parseUInt32Array(readDataOp(PtpPackets.OP_GET_OBJECT_HANDLES, intArrayOf(storageId, 0, 0)))
+
+    /** Metadata (format, size, filename) for one object. */
+    suspend fun getObjectInfo(handle: Int): PtpPackets.ObjectInfo =
+        PtpPackets.parseObjectInfo(readDataOp(PtpPackets.OP_GET_OBJECT_INFO, intArrayOf(handle)))
+
+    /**
+     * Streams one object's bytes straight to [out] without holding the whole file in memory: reads
+     * each data packet's header, copies its body to the stream in chunks, and stops at the response.
+     * Returns the number of bytes written.
+     */
+    suspend fun streamObject(handle: Int, out: java.io.OutputStream): Long = withContext(Dispatchers.IO) {
+        val ins = input ?: throw PtpException("not connected")
+        write(PtpPackets.command(PtpPackets.OP_GET_OBJECT, nextTid(), intArrayOf(handle)))
+        val buf = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val head = readFully(ins, 12) // u32 length, u16 type, u16 code, u32 tid
+            val len = (head[0].toInt() and 0xFF) or ((head[1].toInt() and 0xFF) shl 8) or
+                ((head[2].toInt() and 0xFF) shl 16) or ((head[3].toInt() and 0xFF) shl 24)
+            val type = (head[4].toInt() and 0xFF) or ((head[5].toInt() and 0xFF) shl 8)
+            val code = (head[6].toInt() and 0xFF) or ((head[7].toInt() and 0xFF) shl 8)
+            if (len < 12 || len > 0x7FFF_FFF0) throw PtpException("bad PTP packet length $len")
+            var remaining = len - 12
+            if (type == PtpPackets.TYPE_DATA) {
+                while (remaining > 0) {
+                    val n = ins.read(buf, 0, minOf(buf.size, remaining))
+                    if (n < 0) throw PtpException("the camera closed the connection during transfer")
+                    out.write(buf, 0, n)
+                    total += n
+                    remaining -= n
+                }
+            } else {
+                if (remaining > 0) readFully(ins, remaining) // drain any response params
+                if (type == PtpPackets.TYPE_RESPONSE) {
+                    if (code != PtpPackets.RC_OK) throw PtpException("GetObject failed (0x%04x)".format(code))
+                    break
+                }
+            }
+        }
+        total
     }
 
     /** Reads a device property's raw value bytes. */

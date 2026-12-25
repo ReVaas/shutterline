@@ -22,6 +22,10 @@ object PtpPackets {
     // Operation codes.
     const val OP_GET_DEVICE_INFO = 0x1001
     const val OP_OPEN_SESSION = 0x1002
+    const val OP_GET_STORAGE_IDS = 0x1004
+    const val OP_GET_OBJECT_HANDLES = 0x1007
+    const val OP_GET_OBJECT_INFO = 0x1008
+    const val OP_GET_OBJECT = 0x1009
     const val OP_GET_PROP_VALUE = 0x1015
     const val OP_SET_PROP_VALUE = 0x1016
 
@@ -122,6 +126,60 @@ object PtpPackets {
             off += 6
         }
         return map
+    }
+
+    /**
+     * A simple PTP array payload: a u32 count followed by that many u32 values. Used by
+     * GetStorageIDs and GetObjectHandles.
+     */
+    fun parseUInt32Array(payload: ByteArray): List<Int> {
+        if (payload.size < 4) return emptyList()
+        val count = u32(payload, 0)
+        val out = ArrayList<Int>(count.coerceAtMost((payload.size - 4) / 4))
+        var off = 4
+        repeat(count) {
+            if (off + 4 > payload.size) return out
+            out.add(u32(payload, off)); off += 4
+        }
+        return out
+    }
+
+    /** The few ObjectInfo fields we need to import a photo: its format, size and filename. */
+    data class ObjectInfo(val format: Int, val sizeBytes: Long, val name: String) {
+        /** Fujifilm photos are JPEG or RAF; associations (folders) and other formats are skipped. */
+        val isImage: Boolean
+            get() = name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
+
+        val mimeType: String
+            get() = when (name.substringAfterLast('.', "").lowercase()) {
+                "jpg", "jpeg" -> "image/jpeg"
+                "raf" -> "image/x-fuji-raf"
+                else -> "application/octet-stream"
+            }
+    }
+
+    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "raf")
+
+    /**
+     * Parses a PTP ObjectInfo dataset. The fixed header is 52 bytes (StorageID, ObjectFormat,
+     * ProtectionStatus, ObjectCompressedSize, thumb and image dimensions, parent, association,
+     * sequence), then the Filename as a PTP string (a u8 character count including the NUL
+     * terminator, then that many UTF-16LE code units). We only read format, size and filename.
+     */
+    fun parseObjectInfo(payload: ByteArray): ObjectInfo {
+        if (payload.size < 53) return ObjectInfo(0, 0, "")
+        val format = u16(payload, 4)
+        val size = u32(payload, 8).toLong() and 0xFFFFFFFFL
+        val nameLen = payload[52].toInt() and 0xFF // characters, including the NUL terminator
+        val sb = StringBuilder()
+        var off = 53
+        for (i in 0 until nameLen) {
+            if (off + 2 > payload.size) break
+            val ch = u16(payload, off); off += 2
+            if (ch == 0) break
+            sb.append(ch.toChar())
+        }
+        return ObjectInfo(format, size, sb.toString())
     }
 
     /** Fujifilm's "RawConvProfile" property — one blob holding the whole recipe. */

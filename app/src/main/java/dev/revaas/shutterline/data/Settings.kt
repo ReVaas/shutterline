@@ -24,6 +24,15 @@ class Settings(context: Context) {
     private val _camera = MutableStateFlow(readCamera())
     val camera: StateFlow<SavedCamera?> = _camera
 
+    /** The folder the user chose for imported photos, as a persisted SAF tree URI string. */
+    private val _importFolder = MutableStateFlow(prefs.getString(KEY_IMPORT_FOLDER, null))
+    val importFolder: StateFlow<String?> = _importFolder
+
+    fun setImportFolder(uri: String?) {
+        prefs.edit { if (uri == null) remove(KEY_IMPORT_FOLDER) else putString(KEY_IMPORT_FOLDER, uri) }
+        _importFolder.value = uri
+    }
+
     fun setLocationMode(mode: LocationMode) {
         prefs.edit { putString(KEY_LOCATION, mode.name) }
         _locationMode.value = mode
@@ -47,5 +56,6 @@ class Settings(context: Context) {
         const val KEY_ADDRESS = "camera_address"
         const val KEY_NAME = "camera_name"
         const val KEY_TAG = "camera_tag"
+        const val KEY_IMPORT_FOLDER = "import_folder_uri"
     }
 }

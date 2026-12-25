@@ -155,30 +155,41 @@ class CameraController(private val app: Context) {
     private var ptp: dev.revaas.shutterline.ptp.PtpClient? = null
     private var wifiJoiner: dev.revaas.shutterline.wifi.WifiJoiner? = null
     private var transportSession: CameraSession? = null
+    /** Which Wi-Fi function the open transport was launched for (remote-shooting vs image import). */
+    private var transportFunction: Int? = null
     private val wifiMutex = Mutex()
     /** True while the live-control session wants the transport kept open between actions. */
     private var keepTransport = false
 
+    private val remoteShooting = dev.revaas.shutterline.ble.FujiPackets.FUNCTION_REMOTE_SHOOTING
+    private val imageViewing = dev.revaas.shutterline.ble.FujiPackets.FUNCTION_IN_CAMERA_VIEWING
+
     /**
-     * Returns a healthy, open PTP client for the current camera, reusing the shared one when it
-     * is still alive and tied to the same Bluetooth session, otherwise doing the Wi-Fi hand-off
-     * (with a few retries — the camera can refuse the first connect right after a mode select).
-     * Must be called while holding [wifiMutex].
+     * Returns a healthy, open PTP client for the current camera, reusing the shared one when it is
+     * still alive, tied to the same Bluetooth session, and launched for the same Wi-Fi function
+     * ([functionCode]); otherwise it does the Wi-Fi hand-off (with a few retries — the camera can
+     * refuse the first connect right after a mode select). [registerRemote] drives the full
+     * remote-control promotion; image import passes false. Must hold [wifiMutex].
      */
-    private suspend fun ensureTransport(s: CameraSession): dev.revaas.shutterline.ptp.PtpClient {
-        ptp?.let { if (it.isHealthy() && transportSession === s) return it }
+    private suspend fun ensureTransport(
+        s: CameraSession,
+        functionCode: Int,
+        registerRemote: Boolean,
+    ): dev.revaas.shutterline.ptp.PtpClient {
+        ptp?.let { if (it.isHealthy() && transportSession === s && transportFunction == functionCode) return it }
         cleanupTransport()
         var last: Exception? = null
         for (attempt in 1..3) {
             val joiner = dev.revaas.shutterline.wifi.WifiJoiner(app)
             try {
-                val creds = s.launchWifi(dev.revaas.shutterline.ble.FujiPacketsRemoteShooting)
+                val creds = s.launchWifi(functionCode)
                 val network = joiner.join(creds.ssid, creds.passphrase)
                 val client = dev.revaas.shutterline.ptp.PtpClient(network.socketFactory)
-                client.open()
+                client.open(registerRemote = registerRemote)
                 wifiJoiner = joiner
                 ptp = client
                 transportSession = s
+                transportFunction = functionCode
                 return client
             } catch (e: Exception) {
                 last = e
@@ -195,13 +206,17 @@ class CameraController(private val app: Context) {
      * Wi-Fi actions overlap. Tears the transport down afterwards unless the live session wants it
      * kept open, or if the socket died during the operation (so the next action rebuilds it).
      */
-    private suspend fun <T> withTransport(block: suspend (dev.revaas.shutterline.ptp.PtpClient) -> T): T {
+    private suspend fun <T> withTransport(
+        functionCode: Int = remoteShooting,
+        registerRemote: Boolean = true,
+        block: suspend (dev.revaas.shutterline.ptp.PtpClient) -> T,
+    ): T {
         val s = session.value
         if (s == null || s.state.value !is SessionState.Ready) {
             throw IllegalStateException("Connect the camera over Bluetooth first")
         }
         return wifiMutex.withLock {
-            val client = ensureTransport(s)
+            val client = ensureTransport(s, functionCode, registerRemote)
             val result = runCatching { block(client) }
             if (result.isFailure && ptp?.isHealthy() != true) cleanupTransport()
             else if (!keepTransport) cleanupTransport()
@@ -215,6 +230,7 @@ class CameraController(private val app: Context) {
         ptp = null
         wifiJoiner = null
         transportSession = null
+        transportFunction = null
     }
 
     /** Tears down the Wi-Fi transport and ends any live session. Call when the BLE link ends. */
@@ -397,6 +413,77 @@ class CameraController(private val app: Context) {
 
     fun clearWriteTest() { _writeTest.value = null }
 
+    // ---- Photo import over Wi-Fi ------------------------------------------------
+
+    private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
+    val importState: StateFlow<ImportState> = _import
+    private val importRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Imports photos from the camera into the user-chosen folder [tree] (a persisted SAF tree URI).
+     * Uses the plain image-transfer Wi-Fi mode — no full remote-control promotion — then lists the
+     * camera's objects and streams each image that is not already in the folder. Skips files whose
+     * name is already present, so it is safe to run repeatedly.
+     */
+    fun importPhotos(tree: android.net.Uri) {
+        if (!importRunning.compareAndSet(false, true)) return
+        // Import is exclusive with live control: drop any kept-open remote transport so we rebuild
+        // in image-transfer mode and release the Wi-Fi afterwards.
+        liveHeartbeat?.cancel()
+        liveHeartbeat = null
+        keepTransport = false
+        scope.launch {
+            try {
+                _import.value = ImportState.Running(0, 0, "Connecting over Wi-Fi…")
+                val existing = runCatching {
+                    dev.revaas.shutterline.storage.SafFolder.existingNames(app, tree)
+                }.getOrDefault(emptySet())
+                val result = withTransport(functionCode = imageViewing, registerRemote = false) { client ->
+                    val storages = client.getStorageIds().ifEmpty { listOf(0xFFFFFFFF.toInt()) }
+                    val handles = storages.flatMap { runCatching { client.getObjectHandles(it) }.getOrDefault(emptyList()) }
+                    // Fetch info, keep images only, oldest handle last so we import newest first.
+                    val images = handles.mapNotNull { h ->
+                        runCatching { h to client.getObjectInfo(h) }.getOrNull()
+                    }.filter { it.second.isImage }.reversed()
+                    val total = images.size
+                    var imported = 0
+                    var skipped = 0
+                    var failed = 0
+                    _import.value = ImportState.Running(0, total, null)
+                    for ((index, pair) in images.withIndex()) {
+                        val (handle, info) = pair
+                        if (info.name in existing) {
+                            skipped++
+                            _import.value = ImportState.Running(index + 1, total, null)
+                            continue
+                        }
+                        _import.value = ImportState.Running(index, total, info.name)
+                        val wrote = runCatching {
+                            dev.revaas.shutterline.storage.SafFolder.writeFile(app, tree, info.name, info.mimeType) { out ->
+                                client.streamObject(handle, out)
+                            }
+                        }
+                        if (wrote.isSuccess) imported++ else {
+                            failed++
+                            ConnectionLog.add("import ${info.name} failed: ${wrote.exceptionOrNull()?.message}")
+                        }
+                        _import.value = ImportState.Running(index + 1, total, info.name)
+                    }
+                    Triple(imported, skipped, failed)
+                }
+                ConnectionLog.add("import done: ${result.first} new, ${result.second} already there, ${result.third} failed")
+                _import.value = ImportState.Done(result.first, result.second, result.third)
+            } catch (e: Exception) {
+                ConnectionLog.add("import failed: ${e.message}")
+                _import.value = ImportState.Failed(e.message ?: e.javaClass.simpleName)
+            } finally {
+                importRunning.set(false)
+            }
+        }
+    }
+
+    fun clearImport() { _import.value = ImportState.Idle }
+
     // ---- Live control: a persistent Wi-Fi/PTP session for reading and changing settings --------
 
     private var liveHeartbeat: Job? = null
@@ -415,7 +502,7 @@ class CameraController(private val app: Context) {
             _live.value = LiveSession.Connecting
             val connected = wifiMutex.withLock {
                 try {
-                    val client = ensureTransport(s)
+                    val client = ensureTransport(s, remoteShooting, registerRemote = true)
                     keepTransport = true
                     _live.value = buildLive(client)
                     true
@@ -511,6 +598,14 @@ class CameraController(private val app: Context) {
         }
     }
     fun syncClockNow() = scope.launch { runCatching { session.value?.syncClockNow() } }
+}
+
+/** Progress of a photo import over Wi-Fi. */
+sealed interface ImportState {
+    data object Idle : ImportState
+    data class Running(val done: Int, val total: Int, val current: String?) : ImportState
+    data class Done(val imported: Int, val skipped: Int, val failed: Int) : ImportState
+    data class Failed(val reason: String) : ImportState
 }
 
 sealed interface LiveRead {

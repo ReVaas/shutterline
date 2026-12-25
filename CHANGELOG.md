@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.37] - 2026-12-25
+
+- New: import photos from the camera over Wi-Fi into a folder you choose. On the Camera tab, pick
+  any folder with the system folder picker, then "Import from camera" copies every photo not
+  already in that folder (JPEG and RAF). It uses the camera's image-transfer mode — not the
+  remote-control handshake — so it avoids that path entirely. Connect over Bluetooth first; the
+  import turns on the camera's Wi-Fi itself and releases it when done. First cut — please test.
+
 ## [0.8.36] - 2026-12-24
 
 - Restores reliable full-remote connection (real ISO, shutter, aperture, etc.). Versions 0.8.33–35
