@@ -105,6 +105,7 @@ fun ShutterlineApp(controller: CameraController) {
                         val camera by controller.settings.camera.collectAsState()
                         if (camera == null) PairScreen(controller) else CameraScreen(controller, camera!!.name)
                         LocationCard(controller)
+                        ImportCard(controller)
                         StorageCard()
                         ProfilesCard(controller)
                         UpdateCard()
