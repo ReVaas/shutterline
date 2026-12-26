@@ -221,3 +221,26 @@ still being worked out from captures (set a known value on the camera, read it b
 
 Writing settings (SetDevicePropValue `0x1016`: command with param = code, then a data packet
 carrying the value bytes, both sharing one transaction id) and image transfer use the same framing.
+
+## Recipe settings over USB (X-T50, firmware 1.32, read 2026-12-26)
+
+The body offers three USB modes: USB CARD READER, USB WEBCAM and USB RAW CONV./BACKUP RESTORE; there
+is no tether mode. Only RAW CONV. exposes recipe settings (61 properties). It was read from a Windows
+PC with GetDeviceInfo and GetDevicePropValue (`0x1015`) only. GetDevicePropDesc (`0x1014`) returns
+`0x2002` for every property there, and `D185` is not readable. ISO, shutter speed, aperture, exposure
+compensation and exposure mode are not supported in this mode (`0x200A`). Writing is untested.
+
+| Setting | Property | Matched to the camera's menu | Documented, not checked |
+|---|---|---|---|
+| Film simulation | `D001` | Velvia 2, Classic Chrome 11, Acros 12 | the others |
+| White balance | `5005` | Auto 2, Daylight 4 | `0x8001` Fluorescent 1 |
+| Dynamic range | `D007` | DR200 = 200, DR400 = 400 | DR100 = 100 |
+| Grain | `D023` | off 6, weak/large 4 | weak/small 2, strong/small 3, strong/large 5, off 1 or 7 |
+| Color chrome, FX blue | `D029`, `D030` | off 1, strong 3 | weak 2 |
+| Highlight, shadow | `D320`, `D321` | signed 16-bit, menu value x10 (+1 = 10, -1 = -10) | half steps |
+| Color, sharpness, clarity | `D008`, `5015`, `D032` | menu value x10 (+2 = 20) | negative values |
+| High ISO NR | `D01C` | 0 = `0x2000`, -2 = `0x4000` | +4 `5000`, +3 `6000`, +2 `0000`, +1 `1000`, -1 `3000`, -3 `7000`, -4 `8000` |
+| WB shift red, blue | `D00B`, `D00C` | - | signed menu value |
+
+`D18C`-`D1A5` switches between two sets of values between reads for no known reason. It may be a
+stored custom setting; don't use it for the current settings.

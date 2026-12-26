@@ -84,7 +84,15 @@ object CameraSettings {
         ),
     )
 
-    val grain = offWeakStrong("grain", "Grain effect", "Film & colour", 0xD023)
+    // Strength and size are one setting on the camera. 0-2 are the original values, kept so saved
+    // profiles still read the same; the large sizes were added after them.
+    val grain = EnumSetting(
+        "grain", "Grain effect", "Film & colour", 0xD023,
+        listOf(
+            Option(0, "Off"), Option(1, "Weak, small"), Option(3, "Weak, large"),
+            Option(2, "Strong, small"), Option(4, "Strong, large"),
+        ),
+    )
     val colorChrome = offWeakStrong("colorChrome", "Color chrome effect", "Film & colour", 0xD029)
     val colorChromeFxBlue = offWeakStrong("colorChromeFxBlue", "Color chrome FX blue", "Film & colour", 0xD030)
 
