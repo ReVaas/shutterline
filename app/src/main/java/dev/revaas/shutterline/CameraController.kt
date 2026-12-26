@@ -557,7 +557,8 @@ class CameraController(private val app: Context) {
             (_live.value as? LiveSession.Ready)?.let { _live.value = it.copy(busy = true) }
             val target = setting.describe(value)
             try {
-                p.setPropValue(setting.ptpCode, dev.revaas.shutterline.ptp.PtpPackets.valueBytes16(value))
+                val code = dev.revaas.shutterline.ptp.CameraCodec.toCamera(setting, value)
+                p.setPropValue(setting.ptpCode, dev.revaas.shutterline.ptp.PtpPackets.valueBytes16(code))
                 delay(300)
                 val after = buildLive(p)
                 val confirmed = after.decoded[settingId] == value

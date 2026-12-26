@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.38] - 2026-12-26
+
+- Correct camera codes for the recipe settings: grain, color chrome, FX blue, highlight, shadow,
+  color, sharpness, high ISO noise reduction and clarity. They were matched to the X-T50's menus
+  over USB; several of the old codes were wrong. This prepares for reading recipes over a USB cable,
+  which the app can't do yet.
+- Grain now has a size (small or large), as on the camera. Saved profiles are not changed; their
+  Weak and Strong grain is shown as the small size.
+
 ## [0.8.37] - 2026-12-25
 
 - New: import photos from the camera over Wi-Fi into a folder you choose. On the Camera tab, pick

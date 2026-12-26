@@ -59,6 +59,6 @@ class PtpPacketsTest {
         assertEquals(0xFFFF, LiveSettings.decode(CameraSettings.dynamicRange, 0xFFFF))
         // A scaled tone code (e.g. 0x2000) is out of the friendly range -> not decoded yet.
         assertNull(LiveSettings.decode(CameraSettings.highlightTone, 0x2000))
-        assertEquals(2, LiveSettings.decode(CameraSettings.highlightTone, 2))
+        assertEquals(2, LiveSettings.decode(CameraSettings.highlightTone, 20))
     }
 }

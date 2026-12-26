@@ -2,9 +2,6 @@ package dev.revaas.shutterline.ptp
 
 import dev.revaas.shutterline.ConnectionLog
 import dev.revaas.shutterline.profiles.CameraSettings
-import dev.revaas.shutterline.profiles.EnumSetting
-import dev.revaas.shutterline.profiles.RangeSetting
-import dev.revaas.shutterline.profiles.RawSetting
 import dev.revaas.shutterline.profiles.Setting
 
 /**
@@ -30,12 +27,8 @@ object LiveSettings {
         val decoded: Map<String, Int> get() = entries.mapNotNull { e -> e.decoded?.let { e.setting.id to it } }.toMap()
     }
 
-    /** Decides whether a raw PTP value fits a setting directly. */
-    fun decode(setting: Setting, rawValue: Int): Int? = when (setting) {
-        is EnumSetting -> if (setting.options.any { it.code == rawValue }) rawValue else null
-        is RangeSetting -> if (rawValue in setting.min..setting.max) rawValue else null
-        is RawSetting -> rawValue
-    }
+    /** The schema value for a raw PTP value, or null if it does not fit. */
+    fun decode(setting: Setting, rawValue: Int): Int? = CameraCodec.fromCamera(setting, rawValue)
 
     private fun hex(bytes: ByteArray): String =
         if (bytes.isEmpty()) "(empty)" else bytes.joinToString(" ") { "%02x".format(it) }
