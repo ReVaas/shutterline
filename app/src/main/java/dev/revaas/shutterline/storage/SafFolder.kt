@@ -3,6 +3,7 @@ package dev.revaas.shutterline.storage
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.webkit.MimeTypeMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
@@ -23,6 +24,32 @@ object SafFolder {
                 docUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null,
             )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         }.getOrNull()
+    }
+
+    /** A photo or video in the folder. */
+    data class Entry(val uri: Uri, val name: String, val type: PhotoType) {
+        val mimeType: String get() = mimeTypeOf(name)
+    }
+
+    /** Android's own type for the name, so the folder doesn't add a second extension to it. */
+    fun mimeTypeOf(name: String): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(PhotoType.extensionOf(name)) ?: "application/octet-stream"
+
+    /** Every photo and video directly in the folder, highest file number first. */
+    suspend fun photos(context: Context, tree: Uri): List<Entry> = withContext(Dispatchers.IO) {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val out = mutableListOf<Entry>()
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val cursor = context.contentResolver.query(children, columns, null, null, null)
+            ?: throw IllegalStateException("The folder didn't answer")
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1) ?: continue
+                val type = PhotoType.of(name) ?: continue
+                out.add(Entry(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), name, type))
+            }
+        }
+        out.sortedByDescending { it.name }
     }
 
     /** The display names already in the folder, so we can skip photos that were imported before. */

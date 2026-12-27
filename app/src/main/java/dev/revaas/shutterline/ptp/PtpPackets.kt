@@ -146,19 +146,9 @@ object PtpPackets {
 
     /** The few ObjectInfo fields we need to import a photo: its format, size and filename. */
     data class ObjectInfo(val format: Int, val sizeBytes: Long, val name: String) {
-        /** Fujifilm photos are JPEG or RAF; associations (folders) and other formats are skipped. */
-        val isImage: Boolean
-            get() = name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
-
-        val mimeType: String
-            get() = when (name.substringAfterLast('.', "").lowercase()) {
-                "jpg", "jpeg" -> "image/jpeg"
-                "raf" -> "image/x-fuji-raf"
-                else -> "application/octet-stream"
-            }
+        /** False for folders and anything else that isn't a photo or video. */
+        val isPhoto: Boolean get() = dev.revaas.shutterline.storage.PhotoType.of(name) != null
     }
-
-    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "raf")
 
     /**
      * Parses a PTP ObjectInfo dataset. The fixed header is 52 bytes (StorageID, ObjectFormat,
