@@ -4,6 +4,8 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,13 +16,28 @@ import java.io.File
  * memory as a [StateFlow] and written to disk on every change.
  */
 class ProfileStore(context: Context) {
-    private val file = File(context.filesDir, "profiles.json")
+    private val file = SafeFile(File(context.filesDir, "profiles.json"))
+    private val saving = Mutex()
+    /** False if the saved file couldn't even be read; saving then would replace it. */
+    private var loaded = false
 
     private val _profiles = MutableStateFlow<List<Profile>>(emptyList())
     val profiles: StateFlow<List<Profile>> = _profiles
 
+    private val _problem = MutableStateFlow<String?>(null)
+    /** What went wrong with loading or saving, for the user, or null. */
+    val problem: StateFlow<String?> = _problem
+
     init {
-        _profiles.value = runCatching { read() }.getOrDefault(emptyList())
+        try {
+            _profiles.value = file.read(::parse).orEmpty()
+            loaded = true
+            if (_profiles.value.isEmpty() && file.hasDamagedCopy) {
+                _problem.value = "Your saved profiles couldn't be read. The file was set aside, not deleted. You can still make new profiles."
+            }
+        } catch (e: Exception) {
+            _problem.value = "Your saved profiles couldn't be opened, so changes are off to protect them. Restart Shutterline to try again."
+        }
     }
 
     suspend fun add(profile: Profile) = mutate { it + profile }
@@ -32,9 +49,17 @@ class ProfileStore(context: Context) {
     }
 
     private suspend fun mutate(change: (List<Profile>) -> List<Profile>) = withContext(Dispatchers.IO) {
-        val next = change(_profiles.value)
-        _profiles.value = next
-        write(next)
+        saving.withLock {
+            if (!loaded) return@withLock
+            val next = change(_profiles.value)
+            try {
+                write(next)
+                _profiles.value = next
+                _problem.value = null
+            } catch (e: Exception) {
+                _problem.value = "That change wasn't saved: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
     }
 
     private fun write(profiles: List<Profile>) {
@@ -50,12 +75,11 @@ class ProfileStore(context: Context) {
                     .put("values", values),
             )
         }
-        file.writeText(array.toString())
+        file.write(array.toString())
     }
 
-    private fun read(): List<Profile> {
-        if (!file.exists()) return emptyList()
-        val array = JSONArray(file.readText())
+    private fun parse(text: String): List<Profile> {
+        val array = JSONArray(text)
         return (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
             val valuesObj = o.optJSONObject("values") ?: JSONObject()

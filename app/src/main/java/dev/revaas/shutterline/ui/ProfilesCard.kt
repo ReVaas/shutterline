@@ -49,6 +49,7 @@ fun ProfilesCard(controller: dev.revaas.shutterline.CameraController) {
     val scope = rememberCoroutineScope()
     val store = remember { ProfileStore(context) }
     val profiles by store.profiles.collectAsState()
+    val problem by store.problem.collectAsState()
     val liveRead by controller.liveRead.collectAsState()
 
     var editing by remember { mutableStateOf<Profile?>(null) }
@@ -107,6 +108,7 @@ fun ProfilesCard(controller: dev.revaas.shutterline.CameraController) {
                 else -> {}
             }
 
+            problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             if (profiles.isEmpty()) {
                 Text("No profiles yet.", style = MaterialTheme.typography.bodyMedium)
             }
