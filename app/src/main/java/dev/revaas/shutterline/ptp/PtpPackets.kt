@@ -145,7 +145,13 @@ object PtpPackets {
     }
 
     /** The few ObjectInfo fields we need to import a photo: its format, size and filename. */
-    data class ObjectInfo(val format: Int, val sizeBytes: Long, val name: String) {
+    data class ObjectInfo(
+        val format: Int,
+        val sizeBytes: Long,
+        val name: String,
+        /** When it was taken, as YYYYMMDDThhmmss, or empty. */
+        val captured: String = "",
+    ) {
         /** False for folders and anything else that isn't a photo or video. */
         val isPhoto: Boolean get() = dev.revaas.shutterline.storage.PhotoType.of(name) != null
     }
@@ -154,22 +160,23 @@ object PtpPackets {
      * Parses a PTP ObjectInfo dataset. The fixed header is 52 bytes (StorageID, ObjectFormat,
      * ProtectionStatus, ObjectCompressedSize, thumb and image dimensions, parent, association,
      * sequence), then the Filename as a PTP string (a u8 character count including the NUL
-     * terminator, then that many UTF-16LE code units). We only read format, size and filename.
+     * terminator, then that many UTF-16LE code units). The capture date follows as
+     * another string.
      */
     fun parseObjectInfo(payload: ByteArray): ObjectInfo {
         if (payload.size < 53) return ObjectInfo(0, 0, "")
         val format = u16(payload, 4)
         val size = u32(payload, 8).toLong() and 0xFFFFFFFFL
-        val nameLen = payload[52].toInt() and 0xFF // characters, including the NUL terminator
-        val sb = StringBuilder()
-        var off = 53
-        for (i in 0 until nameLen) {
-            if (off + 2 > payload.size) break
-            val ch = u16(payload, off); off += 2
-            if (ch == 0) break
-            sb.append(ch.toChar())
+        var off = 52
+        fun string(): String {
+            if (off >= payload.size) return ""
+            val end = off + 1 + 2 * (payload[off].toInt() and 0xFF) // characters, including the NUL terminator
+            val text = StringBuilder()
+            for (at in off + 1 until minOf(end, payload.size - 1) step 2) text.append(u16(payload, at).toChar())
+            off = end
+            return text.toString().substringBefore('\u0000')
         }
-        return ObjectInfo(format, size, sb.toString())
+        return ObjectInfo(format, size, name = string(), captured = string())
     }
 
     /** Fujifilm's "RawConvProfile" property — one blob holding the whole recipe. */

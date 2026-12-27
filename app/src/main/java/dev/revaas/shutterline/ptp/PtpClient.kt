@@ -11,7 +11,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import javax.net.SocketFactory
 
-class PtpException(message: String) : Exception(message)
+open class PtpException(message: String) : Exception(message)
 
 /**
  * A minimal PTP/IP client for the Fujifilm Wi-Fi protocol: connect, do the Fujifilm init,

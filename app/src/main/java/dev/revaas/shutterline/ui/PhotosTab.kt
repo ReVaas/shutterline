@@ -54,6 +54,7 @@ import dev.revaas.shutterline.ImportState
 import dev.revaas.shutterline.storage.PhotoLoader
 import dev.revaas.shutterline.storage.PhotoType
 import dev.revaas.shutterline.storage.SafFolder
+import dev.revaas.shutterline.usb.UsbPhotos
 
 /** The photos in the import folder, whatever their file type, and the import itself. */
 @Composable
@@ -66,11 +67,21 @@ fun PhotosTab(controller: CameraController) {
     var problem by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(folder, import is ImportState.Running) {
+    val usbCopy by controller.usbPhotos.copy.collectAsState()
+    LaunchedEffect(folder, import is ImportState.Running, usbCopy is UsbPhotos.Copy.Finished) {
         val tree = folder?.toUri() ?: return@LaunchedEffect
         runCatching { SafFolder.photos(context, tree) }
             .onSuccess { photos = it; problem = null }
             .onFailure { photos = null; problem = "Couldn't open the folder. Choose it again above." }
+    }
+
+    var browsing by remember { mutableStateOf(false) }
+    if (browsing) {
+        UsbBrowser(controller.usbPhotos, folder) {
+            controller.closeUsbPhotos()
+            browsing = false
+        }
+        return
     }
 
     LazyVerticalGrid(
@@ -80,7 +91,7 @@ fun PhotosTab(controller: CameraController) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) { ImportCard(controller) }
+        item(span = { GridItemSpan(maxLineSpan) }) { ImportCard(controller, onBrowseUsb = { browsing = true }) }
         item(span = { GridItemSpan(maxLineSpan) }) {
             val text = problem ?: photos?.let { if (it.isEmpty()) "No photos in this folder yet." else "${it.size} photos and videos" }
             text?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
