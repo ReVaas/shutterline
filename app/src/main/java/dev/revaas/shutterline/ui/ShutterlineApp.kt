@@ -95,9 +95,12 @@ fun ShutterlineApp(controller: CameraController) {
                 }
                 androidx.compose.material3.TabRow(selectedTabIndex = tab) {
                     androidx.compose.material3.Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Camera") })
-                    androidx.compose.material3.Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Testing") })
+                    androidx.compose.material3.Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Photos") })
+                    androidx.compose.material3.Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Testing") })
                 }
-                Column(
+                if (tab == 1) {
+                    PhotosTab(controller) // scrolls by itself
+                } else Column(
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -105,7 +108,6 @@ fun ShutterlineApp(controller: CameraController) {
                         val camera by controller.settings.camera.collectAsState()
                         if (camera == null) PairScreen(controller) else CameraScreen(controller, camera!!.name)
                         LocationCard(controller)
-                        ImportCard(controller)
                         StorageCard()
                         ProfilesCard(controller)
                         UpdateCard()

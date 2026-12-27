@@ -127,8 +127,8 @@ OpenSession, no remote registration is needed — use standard PTP object operat
   (`u32 StorageID`, `u16 ObjectFormat`, `u16 ProtectionStatus`, `u32 ObjectCompressedSize`, thumb
   format/size, thumb w/h, image w/h, bit depth, parent, `u16 AssociationType`, `u32 AssociationDesc`,
   `u32 SequenceNumber`), then **Filename** as a PTP string (a u8 character count including the NUL,
-  then that many UTF-16LE code units). We read format, size and filename; images are the `.jpg`/`.raf`
-  names.
+  then that many UTF-16LE code units). We read format, size and filename; photos and videos are recognised
+  by extension (`PhotoType`).
 - **GetObject** (`0x1009`, param = handle) → one or more data packets carrying the file bytes, then
   the response. Stream the data-packet bodies straight to disk (per packet: read the 12-byte header,
   copy `length−12` bytes) so a large RAF is never held whole in memory.

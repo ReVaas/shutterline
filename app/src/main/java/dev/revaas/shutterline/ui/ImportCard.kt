@@ -64,7 +64,7 @@ fun ImportCard(controller: CameraController) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Import photos", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Copy photos from the camera into a folder you choose. Connect the camera over " +
+                "Copy photos and videos (JPEG, HEIC, RAF, MOV) from the camera into a folder you choose. Connect the camera over " +
                     "Bluetooth first; the import turns on the camera's Wi-Fi by itself.",
                 style = MaterialTheme.typography.bodySmall,
             )

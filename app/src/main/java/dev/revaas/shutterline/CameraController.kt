@@ -464,16 +464,14 @@ class CameraController(private val app: Context) {
         scope.launch {
             try {
                 _import.value = ImportState.Running(0, 0, "Connecting over Wi-Fi…")
-                val existing = runCatching {
-                    dev.revaas.shutterline.storage.SafFolder.existingNames(app, tree)
-                }.getOrDefault(emptySet())
+                val existing = dev.revaas.shutterline.storage.SafFolder.existingNames(app, tree)
                 val result = withTransport(functionCode = imageViewing, registerRemote = false) { client ->
                     val storages = client.getStorageIds().ifEmpty { listOf(0xFFFFFFFF.toInt()) }
-                    val handles = storages.flatMap { runCatching { client.getObjectHandles(it) }.getOrDefault(emptyList()) }
+                    val handles = storages.flatMap { client.getObjectHandles(it) }
                     // Fetch info, keep images only, oldest handle last so we import newest first.
                     val images = handles.mapNotNull { h ->
                         runCatching { h to client.getObjectInfo(h) }.getOrNull()
-                    }.filter { it.second.isImage }.reversed()
+                    }.filter { it.second.isPhoto }.reversed()
                     val total = images.size
                     var imported = 0
                     var skipped = 0
@@ -488,7 +486,7 @@ class CameraController(private val app: Context) {
                         }
                         _import.value = ImportState.Running(index, total, info.name)
                         val wrote = runCatching {
-                            dev.revaas.shutterline.storage.SafFolder.writeFile(app, tree, info.name, info.mimeType) { out ->
+                            dev.revaas.shutterline.storage.SafFolder.writeFile(app, tree, info.name, dev.revaas.shutterline.storage.SafFolder.mimeTypeOf(info.name)) { out ->
                                 client.streamObject(handle, out)
                             }
                         }

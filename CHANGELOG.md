@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.41] - 2026-12-27
+
+- New Photos tab: see the photos in your import folder and open them full screen, with zoom and
+  swipe. It shows JPEG, HEIC and RAF (using the full JPEG inside each RAF); videos open in your
+  video player. If the phone can't decode a camera HEIC, it shows the small preview in the file.
+- Import now includes HEIC, TIFF and video files. Before, it skipped everything but JPEG and RAF.
+  The import card moved to the Photos tab.
+
 ## [0.8.40] - 2026-12-27
 
 - Fixes a bug that could lose saved profiles. If the profiles file couldn't be read, the app showed
