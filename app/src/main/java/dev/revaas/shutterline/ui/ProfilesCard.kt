@@ -64,12 +64,15 @@ fun ProfilesCard(controller: dev.revaas.shutterline.CameraController) {
             )
 
             // Read the camera's current settings over Wi-Fi into a profile.
-            val reading = liveRead is dev.revaas.shutterline.LiveRead.Connecting || liveRead is dev.revaas.shutterline.LiveRead.Reading
+            val reading = liveRead is dev.revaas.shutterline.LiveRead.Connecting || liveRead is dev.revaas.shutterline.LiveRead.Reading ||
+                liveRead is dev.revaas.shutterline.LiveRead.ConnectingUsb
             Button(enabled = !reading, onClick = { controller.readLiveSettings() }) {
-                Text(if (reading) "Reading from camera…" else "Read current settings from camera")
+                Text(if (reading) "Reading from camera…" else "Read current settings over Wi-Fi")
             }
+            OutlinedButton(enabled = !reading, onClick = { controller.readUsbRecipe() }) { Text("Read recipe over USB cable") }
             when (val lr = liveRead) {
                 is dev.revaas.shutterline.LiveRead.Connecting -> Text("Connecting over Wi-Fi… approve the prompt if it appears.", style = MaterialTheme.typography.bodySmall)
+                is dev.revaas.shutterline.LiveRead.ConnectingUsb -> Text("Reading over USB… allow access to the camera if Android asks.", style = MaterialTheme.typography.bodySmall)
                 is dev.revaas.shutterline.LiveRead.Reading -> Text("Reading settings…", style = MaterialTheme.typography.bodySmall)
                 is dev.revaas.shutterline.LiveRead.Failed -> Text("Couldn't read: ${lr.reason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 is dev.revaas.shutterline.LiveRead.Done -> {
@@ -85,9 +88,10 @@ fun ProfilesCard(controller: dev.revaas.shutterline.CameraController) {
                             )
                         }
                     }
+                    lr.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline) }
                     if (lr.unavailable > 0) {
                         Text(
-                            "The film recipe (grain, tone, colour, sharpness…) isn't sent over Wi-Fi on this camera.",
+                            "The film recipe (grain, tone, colour, sharpness…) isn't sent over Wi-Fi on this camera. Use the USB cable for those.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline,
                         )

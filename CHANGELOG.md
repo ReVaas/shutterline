@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.39] - 2026-12-27
+
+- New: read the camera's recipe over a USB cable and save it as a profile. Set the camera's USB
+  connection mode to USB RAW CONV./BACKUP RESTORE, plug it into the phone, then tap "Read recipe
+  over USB cable" under Setting profiles. It only reads, and it reads the base settings, not the
+  custom slots. Tested against a simulated camera; not yet tried from a phone.
+
 ## [0.8.38] - 2026-12-26
 
 - Correct camera codes for the recipe settings: grain, color chrome, FX blue, highlight, shadow,

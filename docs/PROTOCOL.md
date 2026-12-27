@@ -242,5 +242,10 @@ compensation and exposure mode are not supported in this mode (`0x200A`). Writin
 | High ISO NR | `D01C` | 0 = `0x2000`, -2 = `0x4000` | +4 `5000`, +3 `6000`, +2 `0000`, +1 `1000`, -1 `3000`, -3 `7000`, -4 `8000` |
 | WB shift red, blue | `D00B`, `D00C` | - | signed menu value |
 
+**Reading it in the app** (`UsbRecipeReader`; design informed by FujiKit's public example, MIT): PTP
+class interface (USB class 6), OpenSession with transaction id 0, GetDeviceInfo, then `D16E`, which
+reads 6 in this mode, then each recipe property, then CloseSession. The main codes hold the base
+settings: they did not change with custom slot C1 active on the camera.
+
 `D18C`-`D1A5` switches between two sets of values between reads for no known reason. It may be a
 stored custom setting; don't use it for the current settings.
