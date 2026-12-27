@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.40] - 2026-12-27
+
+- Fixes a bug that could lose saved profiles. If the profiles file couldn't be read, the app showed
+  an empty list and the next save replaced the old profiles. An unreadable file is now set aside and
+  kept, interrupted saves no longer damage the file, and the app says when a change wasn't saved.
+
 ## [0.8.39] - 2026-12-27
 
 - New: read the camera's recipe over a USB cable and save it as a profile. Set the camera's USB
