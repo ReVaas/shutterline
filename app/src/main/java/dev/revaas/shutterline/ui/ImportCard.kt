@@ -36,7 +36,7 @@ import dev.revaas.shutterline.storage.SafFolder
  * picker. The camera must be connected over Bluetooth first (the import launches its Wi-Fi).
  */
 @Composable
-fun ImportCard(controller: CameraController) {
+fun ImportCard(controller: CameraController, onBrowseUsb: () -> Unit) {
     val context = LocalContext.current
     val status by controller.status.collectAsState()
     val ready = (status as? Status.Session)?.state is SessionState.Ready
@@ -64,8 +64,8 @@ fun ImportCard(controller: CameraController) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Import photos", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Copy photos and videos (JPEG, HEIC, RAF, MOV) from the camera into a folder you choose. Connect the camera over " +
-                    "Bluetooth first; the import turns on the camera's Wi-Fi by itself.",
+                "Choose a folder, then plug the camera in with its USB connection mode set to USB CARD READER " +
+                    "to browse, search and copy photos. Over Wi-Fi, everything not already in the folder is copied.",
                 style = MaterialTheme.typography.bodySmall,
             )
 
@@ -94,14 +94,15 @@ fun ImportCard(controller: CameraController) {
             }
 
             val running = import is ImportState.Running
+            Button(enabled = folderUri != null && !running, onClick = onBrowseUsb) { Text("Browse camera over USB") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = !running, onClick = { picker.launch(null) }) {
                     Text(if (folderUri == null) "Choose folder" else "Change folder")
                 }
-                Button(
+                OutlinedButton(
                     enabled = ready && folderUri != null && !running,
                     onClick = { folderUri?.let { controller.importPhotos(it.toUri()) } },
-                ) { Text("Import from camera") }
+                ) { Text("Import all over Wi-Fi") }
                 if (import is ImportState.Done || import is ImportState.Failed) {
                     TextButton(onClick = { controller.clearImport() }) { Text("Clear") }
                 }
@@ -109,7 +110,7 @@ fun ImportCard(controller: CameraController) {
 
             if (!ready) {
                 Text(
-                    "Connect the camera on the Camera tab to enable importing.",
+                    "For Wi-Fi, connect the camera on the Camera tab first.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

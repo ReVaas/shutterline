@@ -14,25 +14,48 @@ import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import dev.revaas.shutterline.ptp.PtpException
 import dev.revaas.shutterline.ptp.UsbPipe
+import dev.revaas.shutterline.ptp.UsbPtpSession
 import dev.revaas.shutterline.ptp.UsbRecipeReader
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Finds a Fujifilm camera on the phone's USB port, asks for access and reads its recipe. */
+/** Finds a Fujifilm camera on the phone's USB port, asks for access and connects to it. */
 class UsbCamera(private val context: Context) {
+
+    /** An open connection. Close it so other apps can use the camera again. */
+    class Link internal constructor(
+        val pipe: UsbPipe,
+        private val connection: UsbDeviceConnection,
+        private val still: UsbInterface,
+    ) {
+        /** [endSession] only while the connection works; it waits for the camera's answer. */
+        fun close(endSession: Boolean = false) {
+            if (endSession) UsbPtpSession(pipe).close()
+            connection.releaseInterface(still)
+            connection.close()
+        }
+    }
 
     private val manager = context.getSystemService(UsbManager::class.java)
 
     suspend fun readRecipe(): UsbRecipeReader.Recipe {
+        val link = connect(RECIPE_TIMEOUT_MS)
+        return withContext(Dispatchers.IO) {
+            try { UsbRecipeReader(link.pipe).read() } finally { link.close() }
+        }
+    }
+
+    /** [totalTimeoutMs] limits the whole connection; without it, each transfer has its own limit. */
+    suspend fun connect(totalTimeoutMs: Long? = null): Link {
         val device = manager?.deviceList?.values?.firstOrNull { it.vendorId == FUJIFILM }
             ?: throw PtpException("No Fujifilm camera found on USB. Check the cable and that the camera is on")
         val still = (0 until device.interfaceCount).map(device::getInterface)
             .firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_STILL_IMAGE }
-            ?: throw PtpException(UsbRecipeReader.WRONG_MODE) // e.g. webcam mode
+            ?: throw PtpException("The camera is in a USB mode without photos or settings. Unplug it and change its USB connection mode")
         if (!manager.hasPermission(device)) requestAccess(device)
-        return withContext(Dispatchers.IO) { read(device, still) }
+        return withContext(Dispatchers.IO) { open(device, still, totalTimeoutMs) }
     }
 
     private suspend fun requestAccess(device: UsbDevice) {
@@ -54,38 +77,32 @@ class UsbCamera(private val context: Context) {
         if (!manager.hasPermission(device)) throw PtpException("Shutterline wasn't given access to the camera")
     }
 
-    private fun read(device: UsbDevice, still: UsbInterface): UsbRecipeReader.Recipe {
+    private fun open(device: UsbDevice, still: UsbInterface, totalTimeoutMs: Long?): Link {
         fun endpoint(direction: Int) = (0 until still.endpointCount).map(still::getEndpoint)
             .firstOrNull { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == direction }
             ?: throw PtpException("The camera's USB connection isn't supported")
         val input = endpoint(UsbConstants.USB_DIR_IN)
         val output = endpoint(UsbConstants.USB_DIR_OUT)
         val connection = manager.openDevice(device) ?: throw PtpException("Android couldn't open the camera")
-        try {
-            if (!connection.claimInterface(still, true)) throw PtpException("Another app is using the camera. Close it and try again")
-            try {
-                return UsbRecipeReader(BulkPipe(connection, input, output)).read()
-            } finally {
-                connection.releaseInterface(still)
-            }
-        } finally {
+        if (!connection.claimInterface(still, true)) {
             connection.close()
+            throw PtpException("Another app is using the camera. Close it and try again")
         }
+        return Link(BulkPipe(connection, input, output, totalTimeoutMs), connection, still)
     }
 
-    /** All transfers share one deadline, so an unresponsive camera can't block the reader for long. */
     private class BulkPipe(
         private val connection: UsbDeviceConnection,
         private val input: UsbEndpoint,
         private val output: UsbEndpoint,
+        totalTimeoutMs: Long?,
     ) : UsbPipe {
-        private val deadline = SystemClock.elapsedRealtime() + READ_TIMEOUT_MS
-        private val buffer = ByteArray(16 * 1024)
-        override val inPacketSize: Int = input.maxPacketSize
+        private val deadline = totalTimeoutMs?.let { SystemClock.elapsedRealtime() + it }
+        private val buffer = ByteArray(128 * 1024) // a multiple of every USB packet size
 
         /** Never 0, which Android takes as "wait forever". */
         private fun remaining(): Int {
-            val left = deadline - SystemClock.elapsedRealtime()
+            val left = (deadline ?: return TRANSFER_TIMEOUT_MS) - SystemClock.elapsedRealtime()
             if (left <= 0) throw PtpException("The camera took too long to answer over USB")
             return left.toInt()
         }
@@ -105,7 +122,8 @@ class UsbCamera(private val context: Context) {
         const val FUJIFILM = 0x04CB
         const val ACTION_ACCESS = "dev.revaas.shutterline.USB_ACCESS"
         const val ACCESS_TIMEOUT_MS = 60_000L
-        const val READ_TIMEOUT_MS = 15_000L
+        const val RECIPE_TIMEOUT_MS = 15_000L
+        const val TRANSFER_TIMEOUT_MS = 15_000
         const val LOST = "The camera stopped answering over USB. Unplug it, plug it back in and try again"
     }
 }

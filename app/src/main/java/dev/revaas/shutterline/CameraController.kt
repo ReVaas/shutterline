@@ -270,12 +270,17 @@ class CameraController(private val app: Context) {
         }
     }
 
+    val usbPhotos = dev.revaas.shutterline.usb.UsbPhotos(app, scope)
+
+    fun closeUsbPhotos() { scope.launch { usbPhotos.close() } }
+
     /** Reads the base recipe over a USB cable. Independent of Bluetooth and Wi-Fi, and read only. */
     fun readUsbRecipe() {
         if (!liveReadRunning.compareAndSet(false, true)) return
         scope.launch {
             try {
                 _liveRead.value = LiveRead.ConnectingUsb
+                usbPhotos.close() // only one of them can use the cable
                 val recipe = dev.revaas.shutterline.usb.UsbCamera(app).readRecipe()
                 val reading = recipe.reading
                 val missing = reading.entries.filter { it.decoded == null }.map { it.setting.label }

@@ -222,6 +222,13 @@ still being worked out from captures (set a known value on the camera, read it b
 Writing settings (SetDevicePropValue `0x1016`: command with param = code, then a data packet
 carrying the value bytes, both sharing one transaction id) and image transfer use the same framing.
 
+## Photos over USB (built 2026-12-27, not tested on the camera yet)
+
+In USB CARD READER mode the X-T50 is a PTP device (class 6) that offers the same object operations as
+the Wi-Fi import, plus GetThumb (`0x100A`). `UsbPhotoReader` gets all handles in one request, then asks
+for names from the newest end, because each name is its own request. Open question: whether photos
+marked on the camera for transfer can be recognised over USB (see also #11).
+
 ## Recipe settings over USB (X-T50, firmware 1.32, read 2026-12-26)
 
 The body offers three USB modes: USB CARD READER, USB WEBCAM and USB RAW CONV./BACKUP RESTORE; there

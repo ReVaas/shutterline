@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.42] - 2026-12-27
+
+- New: browse the camera's card over a USB cable and copy the photos you pick. The newest photos
+  load first, and you can search by name or number and filter by file type. On the camera, set the
+  USB connection mode to USB CARD READER. It only reads: nothing on the card is changed or deleted.
+  Tested against a simulated camera, not yet a real one.
+
 ## [0.8.41] - 2026-12-27
 
 - New Photos tab: see the photos in your import folder and open them full screen, with zoom and

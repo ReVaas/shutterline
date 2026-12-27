@@ -38,9 +38,9 @@ class UsbRecipeReaderTest {
     @Test fun sendsOnlyReadOperationsInOneSession() {
         val camera = FakeCamera(measured)
         UsbRecipeReader(camera).read()
-        assertTrue(UsbRecipeReader.READ_ONLY_OPERATIONS.containsAll(camera.operations))
+        assertTrue(UsbPtpSession.READ_ONLY_OPERATIONS.containsAll(camera.operations))
         assertEquals(PtpPackets.OP_OPEN_SESSION, camera.operations.first())
-        assertEquals(UsbRecipeReader.OP_CLOSE_SESSION, camera.operations.last())
+        assertEquals(UsbPtpSession.OP_CLOSE_SESSION, camera.operations.last())
     }
 
     @Test fun handlesSplitTransfersAndZeroLengthPackets() {
@@ -79,7 +79,6 @@ class UsbRecipeReaderTest {
     ) : UsbPipe {
         val operations = mutableListOf<Int>()
         private val outgoing = ArrayDeque<ByteArray>()
-        override val inPacketSize = packet
 
         override fun read(): ByteArray = outgoing.removeFirst()
 
@@ -94,7 +93,7 @@ class UsbRecipeReaderTest {
                     assertEquals(0, id)
                     if (sessionOpen) code = 0x201E else sessionOpen = true
                 }
-                UsbRecipeReader.OP_CLOSE_SESSION -> sessionOpen = false
+                UsbPtpSession.OP_CLOSE_SESSION -> sessionOpen = false
                 PtpPackets.OP_GET_DEVICE_INFO -> send(PtpPackets.data(op, id + idOffset, deviceInfo()))
                 PtpPackets.OP_GET_PROP_VALUE -> values[param]
                     ?.let { send(PtpPackets.data(op, id + idOffset, PtpPackets.valueBytes16(it))) } ?: run { code = 0x200A }

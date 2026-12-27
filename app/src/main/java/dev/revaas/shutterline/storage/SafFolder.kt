@@ -63,6 +63,15 @@ object SafFolder {
         out
     }
 
+    /** File sizes by name, to recognise photos that were copied before. */
+    suspend fun sizes(context: Context, tree: Uri): Map<String, Long> = withContext(Dispatchers.IO) {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE)
+        val cursor = context.contentResolver.query(children, columns, null, null, null)
+            ?: throw IllegalStateException("the folder didn't answer")
+        cursor.use { c -> buildMap { while (c.moveToNext()) c.getString(0)?.let { put(it, c.getLong(1)) } } }
+    }
+
     /**
      * Creates [name] in the folder and streams into it via [write]. The partial file is deleted if
      * the write throws, so an interrupted import leaves no half-file behind.
