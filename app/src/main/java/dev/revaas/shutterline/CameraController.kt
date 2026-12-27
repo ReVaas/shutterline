@@ -257,13 +257,7 @@ class CameraController(private val app: Context) {
                     _liveRead.value = LiveRead.Reading
                     dev.revaas.shutterline.ptp.LiveSettings.read(client)
                 }
-                val lines = reading.entries.filter { it.available }.map { e ->
-                    LiveRead.Line(
-                        label = e.setting.label,
-                        value = e.decoded?.let { e.setting.describe(it) } ?: "${e.hex} (not labelled yet)",
-                        mapped = e.decoded != null,
-                    )
-                }
+                val lines = readLines(reading)
                 val unavailable = reading.entries.count { !it.available }
                 ConnectionLog.add("read ${reading.decoded.size} settings from the camera (${lines.size - reading.decoded.size} reported but not labelled)")
                 _liveRead.value = LiveRead.Done(reading.decoded, lines, unavailable)
@@ -275,6 +269,41 @@ class CameraController(private val app: Context) {
             }
         }
     }
+
+    /** Reads the base recipe over a USB cable. Independent of Bluetooth and Wi-Fi, and read only. */
+    fun readUsbRecipe() {
+        if (!liveReadRunning.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                _liveRead.value = LiveRead.ConnectingUsb
+                val recipe = dev.revaas.shutterline.usb.UsbCamera(app).readRecipe()
+                val reading = recipe.reading
+                val missing = reading.entries.filter { it.decoded == null }.map { it.setting.label }
+                ConnectionLog.add("USB recipe read: ${recipe.model} ${recipe.firmware}, ${reading.decoded.size} of ${reading.entries.size} settings")
+                val note = buildString {
+                    append("These are the camera's base settings, not those of a custom slot (C1, C2…). ")
+                    append("Exposure settings aren't sent over USB, so a saved profile uses the app's defaults for them")
+                    if (missing.isNotEmpty()) append(", and for: ${missing.joinToString(", ")}")
+                    append(". WB shift hasn't been checked against the camera yet.")
+                }
+                _liveRead.value = LiveRead.Done(reading.decoded, readLines(reading), unavailable = 0, note = note)
+            } catch (e: Exception) {
+                ConnectionLog.add("USB recipe read failed: ${e.message}")
+                _liveRead.value = LiveRead.Failed(e.message ?: e.javaClass.simpleName)
+            } finally {
+                liveReadRunning.set(false)
+            }
+        }
+    }
+
+    private fun readLines(reading: dev.revaas.shutterline.ptp.LiveSettings.Reading) =
+        reading.entries.filter { it.available }.map { e ->
+            LiveRead.Line(
+                label = e.setting.label,
+                value = e.decoded?.let { e.setting.describe(it) } ?: "${e.hex} (not labelled yet)",
+                mapped = e.decoded != null,
+            )
+        }
 
     fun clearLiveRead() { _liveRead.value = LiveRead.Idle }
 
@@ -612,8 +641,15 @@ sealed interface ImportState {
 sealed interface LiveRead {
     data object Idle : LiveRead
     data object Connecting : LiveRead
+    data object ConnectingUsb : LiveRead
     data object Reading : LiveRead
-    data class Done(val decoded: Map<String, Int>, val lines: List<Line>, val unavailable: Int) : LiveRead
+    data class Done(
+        val decoded: Map<String, Int>,
+        val lines: List<Line>,
+        val unavailable: Int,
+        /** What to know before saving this reading as a profile. */
+        val note: String? = null,
+    ) : LiveRead
     data class Failed(val reason: String) : LiveRead
 
     /** One line for the current-settings display: a label, its value, and whether it's labelled. */

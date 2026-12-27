@@ -7,6 +7,8 @@
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
+    <!-- Optional: read recipes over a USB cable. Android asks for access to the camera each time. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <!-- Optional location sync, off by default. Asked for only when the user turns it on.
          No background-location permission: the "always" mode relies on a foreground
