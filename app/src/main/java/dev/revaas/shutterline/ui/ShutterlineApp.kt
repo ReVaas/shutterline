@@ -111,6 +111,7 @@ fun ShutterlineApp(controller: CameraController) {
                         StorageCard()
                         ProfilesCard(controller)
                         UpdateCard()
+                        LicensesCard()
                     } else {
                         TestingTab(controller)
                     }

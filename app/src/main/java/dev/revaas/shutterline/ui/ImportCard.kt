@@ -65,7 +65,7 @@ fun ImportCard(controller: CameraController, onBrowseUsb: () -> Unit) {
             Text("Import photos", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Choose a folder, then plug the camera in with its USB connection mode set to USB CARD READER " +
-                    "to browse, search and copy photos. Over Wi-Fi, everything not already in the folder is copied.",
+                    "to browse, search and copy photos. HEIC photos are saved as full-size JPEG. Over Wi-Fi, everything not already in the folder is copied.",
                 style = MaterialTheme.typography.bodySmall,
             )
 

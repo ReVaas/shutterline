@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.43] - 2026-12-28
+
+- HEIC photos are now saved to the phone as full-size JPEG, so Gallery, Google Photos and other apps
+  can open them. The date, camera details and location are kept, and the original stays on the
+  camera. If a photo can't be converted, it is copied unchanged.
+- HEIC photos already on the phone now open full size in the Photos tab.
+- The app includes its own HEIC decoder (libheif and libde265, LGPL-3.0; see Open-source licences).
+  Tested with generated 10-bit photos, not yet with one from the camera.
+
 ## [0.8.42] - 2026-12-27
 
 - New: browse the camera's card over a USB cable and copy the photos you pick. The newest photos

@@ -10,6 +10,7 @@ import dev.revaas.shutterline.ptp.PtpException
 import dev.revaas.shutterline.ptp.PtpResponseException
 import dev.revaas.shutterline.ptp.UsbPhotoReader
 import dev.revaas.shutterline.ptp.UsbPtpSession
+import dev.revaas.shutterline.storage.PhotoSaver
 import dev.revaas.shutterline.storage.PhotoType
 import dev.revaas.shutterline.storage.SafFolder
 import kotlinx.coroutines.CancellationException
@@ -96,7 +97,7 @@ class UsbPhotos(private val context: Context, private val scope: CoroutineScope)
         }
     }
 
-    /** Copies [photos] into [folder], skipping any already there with the same name and size. */
+    /** Copies [photos] into [folder] (HEIC as JPEG), skipping any already there with the same name and size. */
     fun copy(photos: List<Photo>, folder: Uri) {
         if (photos.isEmpty() || copying?.isActive == true) return
         stopRequested = false
@@ -104,17 +105,21 @@ class UsbPhotos(private val context: Context, private val scope: CoroutineScope)
         copying = scope.launch(Dispatchers.IO) {
             var copied = 0
             var present = 0
+            var kept = 0
             val failed = mutableListOf<String>()
             var ended = ""
             try {
                 val existing = SafFolder.sizes(context, folder)
                 for ((index, photo) in photos.withIndex()) {
                     if (stopRequested) { ended = "Stopped. "; break }
-                    if (existing[photo.name] == photo.sizeBytes) { present++; continue }
+                    val savedName = PhotoSaver.savedName(photo.name)
+                    // A converted photo has a different size, so its name has to be enough.
+                    val here = if (savedName == photo.name) existing[savedName] == photo.sizeBytes else savedName in existing
+                    if (here) { present++; continue }
                     val running = Copy.Running(index + 1, photos.size, photo.name, 0)
                     _copy.value = running
                     try {
-                        SafFolder.writeFile(context, folder, photo.name, SafFolder.mimeTypeOf(photo.name)) { out ->
+                        val converted = PhotoSaver.save(context, folder, photo.name) { out ->
                             use { reader ->
                                 reader.copy(photo.handle, out) { bytes ->
                                     val percent = if (photo.sizeBytes > 0) (bytes * 100 / photo.sizeBytes).toInt().coerceAtMost(100) else 0
@@ -123,6 +128,7 @@ class UsbPhotos(private val context: Context, private val scope: CoroutineScope)
                             }
                         }
                         copied++
+                        if (!converted) kept++
                     } catch (e: PtpResponseException) {
                         failed += photo.name
                         ConnectionLog.add("USB copy of ${photo.name}: ${e.message}")
@@ -143,6 +149,7 @@ class UsbPhotos(private val context: Context, private val scope: CoroutineScope)
                 buildString {
                     append(ended).append("$copied copied")
                     if (present > 0) append(", $present already there")
+                    if (kept > 0) append(", $kept couldn't be converted and stayed HEIC")
                     if (failed.isNotEmpty()) append(", couldn't copy ${failed.joinToString(", ")}")
                 },
             )

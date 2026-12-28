@@ -484,14 +484,14 @@ class CameraController(private val app: Context) {
                     _import.value = ImportState.Running(0, total, null)
                     for ((index, pair) in images.withIndex()) {
                         val (handle, info) = pair
-                        if (info.name in existing) {
+                        if (info.name in existing || dev.revaas.shutterline.storage.PhotoSaver.savedName(info.name) in existing) {
                             skipped++
                             _import.value = ImportState.Running(index + 1, total, null)
                             continue
                         }
                         _import.value = ImportState.Running(index, total, info.name)
                         val wrote = runCatching {
-                            dev.revaas.shutterline.storage.SafFolder.writeFile(app, tree, info.name, dev.revaas.shutterline.storage.SafFolder.mimeTypeOf(info.name)) { out ->
+                            dev.revaas.shutterline.storage.PhotoSaver.save(app, tree, info.name) { out ->
                                 client.streamObject(handle, out)
                             }
                         }
