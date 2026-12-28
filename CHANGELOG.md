@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.44] - 2026-12-28
+
+- The camera's photo list and thumbnails are now kept on the phone. They show at once when you come
+  back, also with the camera unplugged, and reconnecting only reads new photos. Loading continues
+  while you use other apps, with a notification, and starts when the camera is plugged in.
+- New Preview: hold a photo, or select some and tap Preview, to see them full screen without copying
+  them. Videos play straight from the camera.
+- Thumbnails for HEIC and video files the camera has none for. The newest 300 are made in the
+  background, older ones when you scroll to them.
+- Android can offer to open Shutterline when a Fujifilm camera is plugged in.
+
 ## [0.8.43] - 2026-12-28
 
 - HEIC photos are now saved to the phone as full-size JPEG, so Gallery, Google Photos and other apps

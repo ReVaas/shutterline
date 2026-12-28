@@ -46,6 +46,13 @@ class UsbPhotoReaderTest {
         }
     }
 
+    @Test fun readsPartOfAFile() {
+        val content = ByteArray(5000) { (it * 31).toByte() }
+        val reader = reader(Card(names, content))
+        assertArrayEquals(content.copyOfRange(1000, 3000), reader.part(5, 1000, 2000))
+        assertThrows(PtpException::class.java) { reader.part(5, 0xFFFFFF00L, 0x1000) }
+    }
+
     @Test fun aFailedSaveLeavesTheConnectionUsable() {
         val reader = reader(Card(names, ByteArray(5000)))
         val full = object : OutputStream() { override fun write(b: Int) = throw IOException("No space left") }
@@ -86,6 +93,10 @@ class UsbPhotoReaderTest {
                 PtpPackets.OP_GET_OBJECT_HANDLES -> array(names.indices.map { it + 1 })
                 PtpPackets.OP_GET_OBJECT_INFO -> info(names[param - 1])
                 PtpPackets.OP_GET_OBJECT -> content
+                UsbPtpSession.OP_GET_PARTIAL_OBJECT -> PtpPackets.payload(bytes).let { p ->
+                    val from = PtpPackets.readUInt(p.copyOfRange(4, 8))
+                    content.copyOfRange(from, from + PtpPackets.readUInt(p.copyOfRange(8, 12)))
+                }
                 UsbPtpSession.OP_GET_THUMB -> { code = 0x2010; null }
                 else -> null
             }

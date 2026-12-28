@@ -40,6 +40,12 @@ class UsbCamera(private val context: Context) {
 
     private val manager = context.getSystemService(UsbManager::class.java)
 
+    /** True if a camera with photos or settings is plugged in and Android already allows access to it. */
+    fun isReady(): Boolean = manager?.deviceList?.values?.any { device ->
+        device.vendorId == FUJIFILM && manager.hasPermission(device) &&
+            (0 until device.interfaceCount).any { device.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_STILL_IMAGE }
+    } == true
+
     suspend fun readRecipe(): UsbRecipeReader.Recipe {
         val link = connect(RECIPE_TIMEOUT_MS)
         return withContext(Dispatchers.IO) {
@@ -118,12 +124,12 @@ class UsbCamera(private val context: Context) {
         }
     }
 
-    private companion object {
+    companion object {
         const val FUJIFILM = 0x04CB
-        const val ACTION_ACCESS = "dev.revaas.shutterline.USB_ACCESS"
-        const val ACCESS_TIMEOUT_MS = 60_000L
-        const val RECIPE_TIMEOUT_MS = 15_000L
-        const val TRANSFER_TIMEOUT_MS = 15_000
-        const val LOST = "The camera stopped answering over USB. Unplug it, plug it back in and try again"
+        private const val ACTION_ACCESS = "dev.revaas.shutterline.USB_ACCESS"
+        private const val ACCESS_TIMEOUT_MS = 60_000L
+        private const val RECIPE_TIMEOUT_MS = 15_000L
+        private const val TRANSFER_TIMEOUT_MS = 15_000
+        private const val LOST = "The camera stopped answering over USB. Unplug it, plug it back in and try again"
     }
 }
