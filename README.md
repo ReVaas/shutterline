@@ -89,3 +89,8 @@ with or endorsed by FUJIFILM.
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+HEIC photos are opened with [libheif](https://github.com/strukturag/libheif) 1.23.7 and
+[libde265](https://github.com/strukturag/libde265) 1.1.3, used under the LGPL-3.0. Their licence texts are
+in `app/src/main/assets/licenses`. They are built from the official sources as separate shared libraries;
+to use a modified version, change the source or commit in `app/src/main/cpp/CMakeLists.txt` and build the app.

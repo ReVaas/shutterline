@@ -5,8 +5,8 @@ plugins {
 }
 
 // Version: versionCode = MAJOR * 10000 + MINOR * 100 + PATCH (app-playbook CONVENTIONS.md section 3).
-val appVersionName = "0.8.42"
-val appVersionCode = 842
+val appVersionName = "0.8.43"
+val appVersionCode = 843
 
 // Release signing comes from environment variables so the key never lives in the repository
 // (CONVENTIONS.md section 5). Without them, release builds come out unsigned.
@@ -15,6 +15,7 @@ val keystorePath: String? = System.getenv("SIGNING_KEYSTORE_PATH")
 android {
     namespace = "dev.revaas.shutterline"
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "dev.revaas.shutterline"
@@ -22,6 +23,21 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
+        externalNativeBuild {
+            cmake {
+                targets("shutterline_heic")
+                arguments("-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=Release") // far too slow unoptimised
+            }
+        }
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    // The HEIC decoder. Android Studio and CI fetch the build tools and pinned sources themselves.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {

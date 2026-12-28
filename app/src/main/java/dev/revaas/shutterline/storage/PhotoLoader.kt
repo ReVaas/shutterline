@@ -56,11 +56,13 @@ class PhotoLoader(private val context: Context) {
             decoder.setTargetSampleSize(max(1, max(info.size.width, info.size.height) / maxSide))
         }
 
-    /** Fujifilm's 10-bit HEIC may be beyond this phone's decoder; then use the preview in its EXIF data. */
+    /** The phone's decoder is quicker, so try it first; most can't open the camera's 10-bit HEIC. */
     private fun heif(uri: Uri, maxSide: Int): Picture? {
         runCatching { decode(ImageDecoder.createSource(context.contentResolver, uri), maxSide) }
             .onSuccess { return Picture(it) }
-        val preview = context.contentResolver.openInputStream(uri)?.use { ExifInterface(it).thumbnailBytes } ?: return null
+        val file = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        runCatching { HeicDecoder.decode(file, maxSide) }.onSuccess { return Picture(it) }
+        val preview = ExifInterface(file.inputStream()).thumbnailBytes ?: return null
         return BitmapFactory.decodeByteArray(preview, 0, preview.size)?.let { Picture(it, reduced = true) }
     }
 
