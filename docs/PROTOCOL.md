@@ -225,8 +225,11 @@ carrying the value bytes, both sharing one transaction id) and image transfer us
 ## Photos over USB (built 2026-12-27, not tested on the camera yet)
 
 In USB CARD READER mode the X-T50 is a PTP device (class 6) that offers the same object operations as
-the Wi-Fi import, plus GetThumb (`0x100A`). `UsbPhotoReader` gets all handles in one request, then asks
-for names from the newest end, because each name is its own request. Open question: whether photos
+the Wi-Fi import, plus GetThumb (`0x100A`) and GetPartialObject (`0x101B`). `UsbPhotoReader` gets all handles in one request, then asks
+for names from the newest end, because each name is its own request. The list is saved with the handles;
+on reconnecting, a sample is compared with the camera before the rest is trusted, and every photo is
+checked again before it is copied or previewed. Whether handles stay the same between connections on
+this body is not known yet; if not, the names are read again. Open question: whether photos
 marked on the camera for transfer can be recognised over USB (see also #11).
 
 ## Recipe settings over USB (X-T50, firmware 1.32, read 2026-12-26)

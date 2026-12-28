@@ -131,11 +131,12 @@ class UsbPtpSession(private val pipe: UsbPipe) {
     companion object {
         const val OP_CLOSE_SESSION = 0x1003
         const val OP_GET_THUMB = 0x100A
+        const val OP_GET_PARTIAL_OBJECT = 0x101B
         const val RC_SESSION_ALREADY_OPEN = 0x201E
         val READ_ONLY_OPERATIONS = setOf(
             PtpPackets.OP_GET_DEVICE_INFO, PtpPackets.OP_OPEN_SESSION, OP_CLOSE_SESSION, PtpPackets.OP_GET_PROP_VALUE,
             PtpPackets.OP_GET_STORAGE_IDS, PtpPackets.OP_GET_OBJECT_HANDLES, PtpPackets.OP_GET_OBJECT_INFO,
-            PtpPackets.OP_GET_OBJECT, OP_GET_THUMB,
+            PtpPackets.OP_GET_OBJECT, OP_GET_THUMB, OP_GET_PARTIAL_OBJECT,
         )
         private const val HEADER = 12
         private const val MAX_RESPONSE = 20

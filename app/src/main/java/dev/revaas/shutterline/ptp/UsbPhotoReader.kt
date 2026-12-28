@@ -36,5 +36,14 @@ class UsbPhotoReader(private val session: UsbPtpSession) {
     fun copy(handle: Int, out: OutputStream, onBytes: (Long) -> Unit) =
         session.stream(PtpPackets.OP_GET_OBJECT, handle, out = out, onBytes = onBytes)
 
+    /** Part of a file. The camera can't address anything past 4 GB this way. */
+    fun part(handle: Int, offset: Long, count: Int): ByteArray {
+        if (offset + count > 0xFFFFFFFFL) throw PtpException("This file is too large to preview. Copy it instead")
+        return session.request(UsbPtpSession.OP_GET_PARTIAL_OBJECT, handle, offset.toInt(), count)
+    }
+
+    /** True in the USB mode for recipes, which has no photos. */
+    fun isRecipeMode(): Boolean = UsbRecipeReader.USB_MODE in session.deviceInfo().properties
+
     private companion object { const val PROBE = 5 }
 }

@@ -39,6 +39,9 @@ object HeicDecoder {
         JpegExif.write(jpeg.toByteArray(), exifNative(file), out)
     }
 
+    /** The photo's EXIF block, also from just the start of a file. Null if there is none. */
+    fun exif(file: ByteArray): ByteArray? = if (available) exifNative(file) else null
+
     /** Called from native code. */
     private fun newBitmap(width: Int, height: Int): Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 
