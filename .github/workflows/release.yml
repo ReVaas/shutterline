@@ -1,4 +1,5 @@
-# Copy of ReVaas/app-playbook .github/workflows/android-release.yml at d407df3 (PR #3).
+# Copy of ReVaas/app-playbook .github/workflows/android-release.yml at d407df3 (PR #3),
+# actions bumped to @v5 per playbook PR #34.
 # Shutterline is public and can't call workflows in the private playbook repo, so it
 # carries this copy (see CLAUDE.md). Keep it in step with the playbook.
 # Shutterline's signing key predates the playbook: it is read from the original
@@ -25,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Decide what to release
         id: plan
@@ -55,12 +56,12 @@ jobs:
             echo "go=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: steps.plan.outputs.go == 'true'
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         if: steps.plan.outputs.go == 'true'
 
       - name: Restore the signing key
